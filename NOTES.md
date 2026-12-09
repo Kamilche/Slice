@@ -25,7 +25,7 @@ Clockwise from Japan, the wedges are:
 | Japan | Fuji, pagoda among cherry trees, tiled town with lanterns and vending machines, shinkansen on a viaduct over mirrored paddies, torii in a lake, bamboo, onsen | steaming hot-spring pocket in ash and lava bands, with bathers and snow monkeys |
 | Egypt | Giza pyramids at true size and slope, queens' pyramids, causeways, Sphinx, Nile with palms, feluccas, mud-brick village with minaret, camel caravan, market | painted tomb chamber with sarcophagus and gold |
 | Iceland | glacier tongue, black beach with sea stacks and surf, single-drop waterfall, timed geyser, church, turf houses, horses, sheep, puffins, ring road | basalt columns, glowing magma dike and sill, glacier ice in section |
-| Brazil | Sugarloaf with cable car from Urca, Corcovado with Christ the Redeemer, rainforest, hillside houses, Copacabana beach, promenade and high-rises, surf | ocean water column with reef, turtles and a turning fish school |
+| Brazil | Sugarloaf with cable car from Urca, Corcovado with Lord Kevin dancing on the Redeemer's pedestal at statue scale, rainforest, hillside houses, Copacabana beach, promenade and high-rises, surf | ocean water column with reef, turtles and a turning fish school |
 | United States | Grand Canyon strata, buttes and mesas, watchtower, switchback trail with hikers and mules, Colorado River with rafts, condors | real strata below the surface with a theropod skeleton fossil |
 | India | Taj Mahal (dome, minarets, arches, inlay), mosque, guesthouse and gateway, charbagh with reflecting pool and cypresses, Yamuna ghats and boats, a dense bazaar town with rickshaws, cows and kites | stepwell cut in half: zig-zag stairs down to green water |
 | Australia | Opera House shells, Harbour Bridge with traffic, train and climbers, ferries and sailboats, CBD towers; outback with Uluru, kangaroos, road train and dust, windmill, campfire | harbour water column with fish, jellyfish and a shark |
@@ -83,15 +83,33 @@ Clockwise from Japan, the wedges are:
 - `C`: fly down a gap to the core.
 - `F`: free flight. WASD to move, mouse to look, Q/E down/up, Shift for faster, speed scales with altitude, wheel
   sets the speed.
-- `T`: guided flight along the video's path (about 131 s). It slows almost to a hover over seven crowds (Japan town, Egypt
+- `T`: guided flight along the video's path (about 137 s). It slows almost to a hover over seven crowds (Japan town, Egypt
   village, Brazil beach, India bazaar and Taj gardens, Australia harbour steps, Kenya Maasai village), turning and zooming
-  toward each while the people keep moving at normal speed (`TOUR_HOLDS` in index.html). The 100 s video path is unchanged.
+  toward each while the people keep moving at normal speed (`TOUR_HOLDS` in index.html). It also stops for about five
+  seconds at two camera stops: Lord Kevin typing in the Tokyo apartment, and Lord Kevin dancing on Corcovado. The 100 s
+  video path is unchanged.
   Any input hands control back.
 - `I`: fly to a lit third-floor apartment in the Tokyo town and look in through the balcony door. The camera rides the
   wedge's breathing while you orbit there; panning, zooming or another key lets go.
+- `J`: fly to Lord Kevin dancing on Corcovado, where Christ the Redeemer used to stand.
 - The hint panel fades after a few seconds. A minimal loader shows while the world builds.
 - `G`: graphics quality, cycling Auto, High, Medium, Low. The choice is remembered in the browser; `?quality=low`
   (or `high`, `medium`, `auto`) in the URL sets it too. A small label bottom right shows the tier and fps.
+
+## Rigged characters and animals
+
+About 250 rigged glTF characters and animals (in `assets/`) live alongside the instanced crowds. They walk the same
+routes, stand at the same spots and graze in the same herds, so their feet land where the crowds' do: townsfolk in the
+towns, antlered elves in Japan, dragonfolk in Iceland, water elves on Copacabana, orcs and apes in Kenya (a few orcs
+watch the wildebeest), plus Icelandic horses grazing and galloping, cows and bulls in India and Kenya, donkeys in the
+Egypt village and on the canyon trail, Shiba Inus in Tokyo, a husky in Sydney and deer in Japan and the USA.
+
+- People play baked clips from `assets/anims` (walk, idle, belly dance; Kevin's rock dance and typing); animals play
+  their own embedded clips (Gallop, Walk, Eating, Idle). Everyone everywhere is clothed: shirt, trousers and shoes are
+  painted on the skin texture, and a small shader tints them, so the same file gives several outfits.
+- All posing is `mixer.setTime(t)`, so `renderAt(t)` stays deterministic. Characters beyond about 420 m (scaled by the
+  tier) are hidden and not animated; Medium shows 60% of them and Low 30%. On the live page they stream in after the
+  world appears; render mode waits for them.
 
 ## Adaptive graphics quality
 

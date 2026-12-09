@@ -33,6 +33,7 @@ body.render #hint,body.render #name,body.render #load,body.render #gfx{display:n
 <div><b>F</b>free flight (WASD, mouse, Shift)</div>
 <div><b>T</b>guided flight</div>
 <div><b>I</b>peek into a Tokyo apartment</div>
+<div><b>J</b>Lord Kevin on Corcovado</div>
 <div><b>G</b>graphics: auto, high, medium, low</div>
 </div>
 <div id="name"></div>
@@ -3113,6 +3114,7 @@ function walkers(wi, routes, n, opts = {}) {
   let rad = 0; for (const r of routes) for (const p of r.p) rad = Math.max(rad, Math.hypot(p[0] - cx, p[1] - cz));
   cr.bounds(cx, cz, rad + 10);
   const yf = opts.yFn ?? ((x, z) => C[wi].h(x, z));
+  CH.walkways.push({ wi, tag: CH.tag, routes, yf, yOff: opts.yOff ?? 0, variant: opts.variant ?? 'walk' });
   UPDATERS.push((t) => {
     if (!cr.active()) return;
     for (let k = 0; k < n; k++) {
@@ -3128,6 +3130,7 @@ function walkers(wi, routes, n, opts = {}) {
 function standers(wi, spots, opts = {}) {
   const rng = new RNG(opts.seed ?? 11);
   const cr = new Crowd(wedges[wi], pgeo(opts.variant ?? 'walk'), spots.length, opts.mat ?? ACT_NEAR);
+  CH.spots.push({ wi, tag: CH.tag, spots, variant: opts.variant ?? 'walk' });
   spots.forEach((s, k) => {
     const y = s[4] !== undefined ? s[4] : C[wi].h(s[0], s[1]);
     const pose = s[3] ?? 1;
@@ -3154,6 +3157,7 @@ function herd(wi, sp, n, cx, cz, rad, opts = {}) {
   }
   cr.bounds(cx, cz, rad + 20);
   const yf = opts.yFn ?? ((x, z) => C[wi].h(x, z));
+  CH.herds.push({ wi, tag: CH.tag, sp, n, cx, cz, rad, yf });
   UPDATERS.push((t) => {
     if (!cr.active()) return;
     for (let k = 0; k < n; k++) {
@@ -4202,18 +4206,9 @@ function flock(wi, sp, n, cx, cy, cz, rad, speed, wob, seed) {
 }
 
 // ================================================================ BRAZIL
-function christ(b, x, y, z, yaw) {
+function kevinPedestal(b, x, y, z, yaw) {
   b.push(b.T(x, y, z, yaw));
-  const stone = [0.78, 0.78, 0.72];
-  b.set({ col: [0.7, 0.68, 0.62], style: 13 }); b.box(0, -2, 0, 22, 4, 22); b.set({ style: 20, col: stone }); b.box(0, 2, 0, 9, 8, 9); b.box(0, 9.5, 0, 7, 0.6, 7);
-  // robe: tapering lathe from the feet up to the chest
-  b.set({ col: stone, style: 20, seed: 9 });
-  b.push(b.T(0, 10, 0, 0, 1, 1, 0.62)); b.lathe([[3.3, 0], [3.0, 4], [2.6, 10], [2.5, 15], [2.9, 19], [3.1, 21.5], [2.2, 23.2], [0.9, 23.8]], 14); b.pop();
-  // arms outstretched (28 m fingertip to fingertip), along local z
-  for (const sd of [1, -1]) { b.limb([0, 30.5, sd * 1.6], [0, 31.0, sd * 14.0], 1.35, 0.75, 8); b.ell(0, 30.7, sd * 9, 1.2, 1.7, 5, 8, 5); b.ell(0, 30.9, sd * 14.1, 0.5, 0.9, 0.5, 6, 4); }
-  b.ell(0, 31.2, 0, 2.0, 1.6, 3.2, 10, 6);
-  b.cyl(0, 33.6, 0, 0.7, 0.7, 0.8, 8); b.ell(0.2, 35.6, 0, 1.25, 1.65, 1.15, 10, 8);
-  b.ell(-0.3, 36.3, 0, 1.25, 1.2, 1.25, 8, 5);
+  b.set({ col: [0.7, 0.68, 0.62], style: 13 }); b.box(0, -2, 0, 22, 4, 22); b.set({ style: 20, col: [0.78, 0.78, 0.72] }); b.box(0, 2, 0, 9, 8, 9); b.box(0, 9.5, 0, 7, 0.6, 7);
   b.pop();
 }
 function favelaHouse(b, x, y, z, yaw, w, d, fl, rng) {
@@ -4234,8 +4229,9 @@ function buildBrazil() {
   // ---- Christ the Redeemer on Corcovado
   let best = [c.CORC[0], c.CORC[1], -1]; for (let dx = -40; dx <= 40; dx += 4) for (let dz = -40; dz <= 40; dz += 4) { const h = c.h(c.CORC[0] + dx, c.CORC[1] + dz); if (h > best[2]) best = [c.CORC[0] + dx, c.CORC[1] + dz, h]; }
   const [kx, kz, ky] = best;
-  // faces the beach (+x, toward Copacabana); arms along local z
-  christ(b, kx, ky, kz, Math.atan2(0, 1));
+  // Lord Kevin dances on Christ the Redeemer's pedestal, at the statue's 30 m scale, facing the beach (+x)
+  kevinPedestal(b, kx, ky, kz, 0);
+  CH.kevin = { wi, x: kx, y: ky + 9.8, z: kz, h: 30, yaw: Math.PI / 2 };
   COLLIDERS.push({ i: wi, x: kx, z: kz, r: 16, top: ky + 40 });
   standers(wi, Array.from({ length: 40 }, (_, i) => { const a = rng.r() * 6.28, d = rng.range(7, 11); return [kx + Math.cos(a) * d, kz + Math.sin(a) * d, a + Math.PI + rng.range(-0.5, 0.5), i % 3 === 0 ? 4 : i % 5 === 0 ? 6 : 1, ky + 0.05]; }), { seed: 31, palette: [[0.95, 0.95, 0.9], [0.95, 0.8, 0.1], [0.1, 0.5, 0.3], [0.85, 0.2, 0.2], [0.2, 0.35, 0.7]] });
   // ---- Sugarloaf cable car: station -> Urca -> Sugarloaf
@@ -5454,7 +5450,13 @@ function poseFromTable(tab, s, wt, focus = null) {
     lx = lerp(lx, q.x, k); ly = lerp(ly, q.y, k); lz = lerp(lz, q.z, k);
     fov = lerp(fov, clamp(2 * Math.atan(20 / d) * 180 / Math.PI, 10, fov), k); // frame roughly 40 m around the crowd
   }
-  camera.fov = fov; camera.lookAt(lx, ly, lz); camera.rotateZ(roll * (1 - (focus ? focus.k : 0))); camera.updateProjectionMatrix();
+  let rk = focus ? focus.k : 0;
+  if (focus && focus.cam && focus.ck > 0) {
+    const k = focus.ck, v = focus.cam;
+    camera.position.set(lerp(camera.position.x, v.pos[0], k), lerp(camera.position.y, v.pos[1], k), lerp(camera.position.z, v.pos[2], k));
+    lx = lerp(lx, v.look[0], k); ly = lerp(ly, v.look[1], k); lz = lerp(lz, v.look[2], k); fov = lerp(fov, 50, k); rk = Math.max(rk, k);
+  }
+  camera.fov = fov; camera.lookAt(lx, ly, lz); camera.rotateZ(roll * (1 - rk)); camera.updateProjectionMatrix();
 }
 // the 100 s video flight
 function FLIGHT_POSE(t) {
@@ -5465,9 +5467,11 @@ function FLIGHT_POSE(t) {
 // normal speed, and turns and zooms toward each crowd so the people read.
 // holds: [path time, half width (path s), speed at the centre, focus ([wedge, x, y, z] wedge-local) or null]
 const TOUR_HOLDS = [   // focus y null: stand-height above the ground there
-  [13.0, 2.0, 0.2, [0, 1240, null, 190]],   // Japan: the town streets
+  [11.9, 1.3, 0.16, null, () => APT.base && APT.view(TOUR_WT)],   // Japan: Lord Kevin typing in his apartment (camera stop)
+  [14.0, 1.4, 0.2, [0, 1240, null, 190]],   // Japan: the town streets
   [24.4, 1.8, 0.2, [1, 1270, null, 150]],   // Egypt: the village market
-  [44.5, 1.8, 0.2, [3, 1943, 2, -355]],     // Brazil: the beach
+  [44.0, 1.5, 0.2, [3, 1943, 2, -355]],     // Brazil: the beach
+  [47.1, 1.5, 0.16, null, () => CH.kevinView(TOUR_WT)],   // Brazil: Lord Kevin dancing on Corcovado (camera stop)
   [63.3, 1.5, 0.22, [5, 1290, 8, -349]],    // India: the bazaar street
   [66.8, 2.0, 0.2, [5, 1802, 8, 1]],        // India: the Taj Mahal
   [73.9, 1.7, 0.2, [6, 1960, 11, -134]],    // Australia: the harbour steps
@@ -5475,9 +5479,13 @@ const TOUR_HOLDS = [   // focus y null: stand-height above the ground there
 ];
 const holdW = (x) => Math.abs(x) < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * x) : 0;
 const tourSpeed = (s) => { let v = 1; for (const [c, w, m] of TOUR_HOLDS) v = Math.min(v, 1 - (1 - m) * holdW((s - c) / w)); return v; };
-const _foc = { p: new THREE.Vector3(), k: 0 };
+// holds with a camera function (5th entry) leave the path for that {pos, look} stop and stay there a few seconds
+const _foc = { p: new THREE.Vector3(), k: 0, cam: null, ck: 0 };
+let TOUR_WT = 0;
 function tourFocus(s, wt) {
-  _foc.k = 0;
+  _foc.k = 0; _foc.ck = 0; _foc.cam = null; TOUR_WT = wt;
+  for (const [c, w, , , cam] of TOUR_HOLDS) { if (!cam) continue; const k = Math.min(1, holdW((s - c) / (w * 1.1)) * 1.7); if (k > _foc.ck) { const v = cam(); if (v) { _foc.ck = k; _foc.cam = v; } } }
+  _foc.ck = _foc.ck * _foc.ck * (3 - 2 * _foc.ck);
   for (const [c, w, , fp] of TOUR_HOLDS) { if (!fp) continue; const k = holdW((s - c) / (w * 1.1)); if (k > _foc.k) { _foc.k = k; l2w(fp[0], fp[1], fp[2] ?? C[fp[0]].h(fp[1], fp[3]) + 1, fp[3], wt, _foc.p); } }
   _foc.k = _foc.k * _foc.k * (3 - 2 * _foc.k); return _foc;
 }
@@ -5564,6 +5572,9 @@ function startLive() {
   const goApartment = () => { const v = APT.view(wt); const P = new THREE.Vector3(...v.pos), L = new THREE.Vector3(...v.look); const o = P.clone().sub(L); const rr = o.length();
     const [lx, lz] = w2l(APT.wi, L.x, L.z, wt); follow = { i: APT.wi, p: [lx, L.y, lz] };
     flyTo({ tgt: L, r: rr, th: Math.atan2(o.z, o.x), ph: Math.acos(clamp(o.y / rr, -1, 1)) }, 4.5); toast('Tokyo, third floor'); };
+  const goKevin = () => { const v = CH.kevinView(wt); if (!v) return; const P = new THREE.Vector3(...v.pos), L = new THREE.Vector3(...v.look); const o = P.clone().sub(L); const rr = o.length();
+    const [lx, lz] = w2l(CH.kevin.wi, L.x, L.z, wt); follow = { i: CH.kevin.wi, p: [lx, L.y, lz] };
+    flyTo({ tgt: L, r: rr, th: Math.atan2(o.z, o.x), ph: Math.acos(clamp(o.y / rr, -1, 1)) }, 4.5); toast('Corcovado'); };
   const goOverview = () => { flyTo({ tgt: new THREE.Vector3(0, -100, 0), r: 7600, th: -0.52, ph: 1.12 }); toast('The Disc'); };
   const goCore = () => { const d = GAPDIR(7); flyTo({ tgt: new THREE.Vector3(0, -330, 0), r: 240, th: Math.atan2(d[1], d[0]), ph: 1.35 }, 4); toast('The Core'); };
   const startFree = () => { mode = 'free'; free.pos.copy(camera.position); const d = new THREE.Vector3(); camera.getWorldDirection(d); free.yaw = Math.atan2(-d.x, -d.z); free.pitch = Math.asin(clamp(d.y, -1, 1)); toast('Free flight'); };
@@ -5579,6 +5590,7 @@ function startLive() {
     if (k >= '1' && k <= '8' || k === '0' || k === 'c' || k === 'f') unfollow();
     if (k >= '1' && k <= '8') { if (mode === 'free') endFree(); goCountry(+k - 1); input(); }
     else if (k === 'i') { if (mode === 'free') endFree(); input(); goApartment(); }
+    else if (k === 'j') { if (mode === 'free') endFree(); input(); goKevin(); }
     else if (k === '0') { if (mode === 'free') endFree(); goOverview(); input(); }
     else if (k === 'c') { if (mode === 'free') endFree(); goCore(); input(); }
     else if (k === 'f') { if (mode === 'free') endFree(); else startFree(); input(); }
@@ -5624,7 +5636,7 @@ function startLive() {
 const BUILDERS = [];
 async function buildContent() {
   const list = [['Japan', typeof buildJapan === 'function' ? buildJapan : null], ['Egypt', typeof buildEgypt === 'function' ? buildEgypt : null], ['Iceland', typeof buildIceland === 'function' ? buildIceland : null], ['Brazil', typeof buildBrazil === 'function' ? buildBrazil : null], ['USA', typeof buildUSA === 'function' ? buildUSA : null], ['India', typeof buildIndia === 'function' ? buildIndia : null], ['Australia', typeof buildAustralia === 'function' ? buildAustralia : null], ['Kenya', typeof buildKenya === 'function' ? buildKenya : null], ['Secrets', typeof buildSecrets === 'function' ? buildSecrets : null]];
-  for (const [n, f] of list) { if (!f) continue; const t0 = performance.now(); f(); console.log('built', n, Math.round(performance.now() - t0), 'ms'); await progress(n); }
+  for (const [n, f] of list) { if (!f) continue; const t0 = performance.now(); CH.tag = n; f(); console.log('built', n, Math.round(performance.now() - t0), 'ms'); await progress(n); }
   finishArch();
   for (const f of FIELDS) f.build();
   let inst = 0; for (const f of FIELDS) for (const [, l] of f.items) inst += l.length;
@@ -5634,6 +5646,208 @@ async function buildContent() {
 // ================================================================ build & frame loop
 const UPDATERS = [];
        // f(t) called every frame to pose animated things
+// ================================================================ rigged glTF characters and animals
+// People share two skeletons (male, female) and play baked clips from assets/anims; animals play their own clips.
+// Everything is posed from t alone (mixer.setTime), so render mode stays deterministic. They ride on the routes,
+// spots and herds the procedural crowds already use (registered as those are built), so feet land where people walk.
+const CH = { tag: '', walkways: [], spots: [], herds: [], list: [], kevin: null, ready: false };
+const CH_DIR = 'assets/';
+const CH_PEOPLE = {
+  folk_m: { glb: 'characters/elf_male.glb', sex: 'm', horns: false }, folk_f: { glb: 'characters/elf_female.glb', sex: 'f', horns: false },
+  elf_m: { glb: 'characters/elf_male.glb', sex: 'm' }, elf_f: { glb: 'characters/elf_female.glb', sex: 'f' },
+  orc_m: { glb: 'characters/orc_male.glb', sex: 'm' }, orc_f: { glb: 'characters/orc_female.glb', sex: 'f' },
+  ape_m: { glb: 'characters/ape_male.glb', sex: 'm' }, ape_f: { glb: 'characters/ape_female.glb', sex: 'f' },
+  dragon_m: { glb: 'characters/dragonborn_male.glb', sex: 'm' }, dragon_f: { glb: 'characters/dragonborn_female.glb', sex: 'f' },
+  water_m: { glb: 'characters/waterelf_male.glb', sex: 'm' }, water_f: { glb: 'characters/waterelf_female.glb', sex: 'f' },
+};
+// who lives where: [kind, weight]
+const CH_CAST = {
+  Japan: [['folk', 6], ['elf', 3]], Egypt: [['folk', 1]], Iceland: [['dragon', 1]], Brazil: [['water', 1], ['folk', 1]],
+  USA: [['folk', 1]], India: [['folk', 1]], Australia: [['folk', 1]], Kenya: [['orc', 3], ['ape', 2]],
+};
+const CH_BELLY = { Egypt: 2, India: 2, Brazil: 2, Japan: 1, Australia: 1 };   // female dancers among the standers
+// [species, total height m]
+const CH_ANIMALS = { horse: 2.3, horse_white: 2.1, cow: 1.75, bull: 1.85, donkey: 1.5, deer: 1.55, stag: 2.1, fox: 0.55, wolf: 0.95, husky: 0.75, shibainu: 0.55, alpaca: 1.8 };
+const CH_TOPS = [[0.69, 0.23, 0.18], [0.18, 0.37, 0.66], [0.85, 0.79, 0.64], [0.25, 0.5, 0.29], [0.48, 0.29, 0.55], [0.9, 0.62, 0.15], [0.92, 0.92, 0.9]];
+const CH_BOTS = [[0.18, 0.18, 0.22], [0.35, 0.27, 0.2], [0.23, 0.29, 0.37], [0.42, 0.42, 0.42], [0.55, 0.47, 0.36]];
+const CH_WALK_V = 0.42;   // metres per second of the walk clip at timeScale 1 (no foot sliding)
+// per tier: fraction of characters shown (Render mode and High: all)
+const chShare = () => GFX.lodK >= 2 ? 0.3 : GFX.lodK > 1.2 ? 0.6 : 1;
+const CH_MAXD = 420;   // beyond this a character is a few pixels; the instanced crowds carry the scene there
+function chClothMat(src, top, bot) {
+  const m = src.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTop = { value: new THREE.Color(...top) }; sh.uniforms.uBot = { value: new THREE.Color(...bot) };
+    sh.fragmentShader = 'uniform vec3 uTop; uniform vec3 uBot;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
+      vec4 sT = texture2D(map, vMapUv); vec3 cc = sT.rgb;
+      if (sT.a < 0.17) cc *= uTop; else if (sT.a < 0.5) cc *= uBot;
+      diffuseColor *= vec4(cc, 1.0);
+      #endif`);
+  };
+  m.customProgramCacheKey = () => 'chcloth';
+  return withCSM(m);
+}
+async function loadCharacters() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const SU = await import('three/addons/utils/SkeletonUtils.js');
+  const gl = new GLTFLoader();
+  const cache = {}; const glb = (u) => cache[u] ??= gl.loadAsync(CH_DIR + u);
+  const clipCache = {}; const clip = (u) => clipCache[u] ??= fetch(CH_DIR + u).then(r => r.json()).then(j => THREE.AnimationClip.parse(j));
+  const clips = { m: { walk: clip('anims/walk_m.json'), idle: clip('anims/idle_m.json') }, f: { walk: clip('anims/walk_f.json'), idle: clip('anims/idle_f.json'), belly: clip('anims/bellydance_f.json') } };
+  const mats = new Map();
+  const spawn = async (src, opts) => {
+    const g = await glb(src); const o = SU.clone(g.scene);
+    o.traverse(m => {
+      if (!m.isMesh) return;
+      m.frustumCulled = false; m.receiveShadow = true; m.castShadow = /_Body$/.test(m.name) || !!opts.animal;
+      if (/Horns/.test(m.name) && opts.horns === false) m.visible = false;
+      if (opts.cloth && /_Body$/.test(m.name)) { const k = src + opts.cloth; if (!mats.has(k)) mats.set(k, chClothMat(m.material, CH_TOPS[opts.cloth[0]], CH_BOTS[opts.cloth[1]])); m.material = mats.get(k); }
+      else if (!m.material.userData.ch) { m.material.userData.ch = 1; withCSM(m.material); }
+    });
+    return { o, g };
+  };
+  const add = (wi, o, clipP, rate, phase, pose) => {
+    const mixer = new THREE.AnimationMixer(o); const act = mixer.clipAction(clipP); act.timeScale = rate; act.play();
+    o.visible = false; wedges[wi].add(o);
+    const c = { wi, o, mixer, phase, pose, rank: 0 }; CH.list.push(c); return c;
+  };
+  const rng = new RNG(4242);
+  const kindOf = (tag) => { const cast = CH_CAST[tag]; let tot = 0; for (const [, w] of cast) tot += w; let x = rng.r() * tot; for (const [k, w] of cast) { if ((x -= w) < 0) return k; } return cast[0][0]; };
+  const jobs = [];
+  // ---- walkers on the crowd routes
+  const WALK_N = { Japan: 22, Egypt: 14, Iceland: 10, Brazil: 18, USA: 10, India: 22, Australia: 20, Kenya: 6 };
+  for (const tag of Object.keys(WALK_N)) {
+    const ways = CH.walkways.filter(w => w.tag === tag && w.variant !== 'swim'); if (!ways.length) continue;
+    let total = 0; for (const w of ways) for (const r of w.routes) total += r.len;
+    for (let k = 0; k < WALK_N[tag]; k++) {
+      let x = rng.r() * total, way = ways[0], route = ways[0].routes[0];
+      outer: for (const w of ways) for (const r of w.routes) { if ((x -= r.len) < 0) { way = w; route = r; break outer; } }
+      const kind = kindOf(tag), sex = rng.r() < 0.5 ? 'm' : 'f', P = CH_PEOPLE[kind + '_' + sex];
+      const rate = rng.range(1.35, 1.65), dir = rng.r() < 0.5 ? -1 : 1, s0 = rng.r() * route.len, off = rng.range(-1.2, 1.2);
+      const cloth = [rng.int(0, CH_TOPS.length - 1), rng.int(0, CH_BOTS.length - 1)];
+      jobs.push((async () => {
+        const { o } = await spawn(P.glb, { cloth, horns: P.horns });
+        const c = add(way.wi, o, await clips[P.sex].walk, rate, rng.r() * 5, (t, p) => {
+          const s = s0 + dir * CH_WALK_V * rate * t; const q = route.at(s); const hd = route.head(s, 2) + (dir < 0 ? Math.PI : 0);
+          const x = q[0] - Math.sin(q[2]) * off, z = q[1] + Math.cos(q[2]) * off;
+          p.set(x, way.yf(x, z) + way.yOff, z, Math.PI / 2 - hd);
+        });
+        c.rank = k / WALK_N[tag];
+      })());
+    }
+  }
+  // ---- people standing about (idle) and a few dancers
+  const STAND_N = { Japan: 8, Egypt: 8, Iceland: 10, Brazil: 10, USA: 6, India: 10, Australia: 10, Kenya: 12 };
+  for (const tag of Object.keys(STAND_N)) {
+    const all = []; for (const g of CH.spots) if (g.tag === tag && g.variant !== 'swim') for (const s of g.spots) if ((s[3] ?? 1) !== 2) all.push([g.wi, s]);
+    if (!all.length) continue;
+    let belly = CH_BELLY[tag] ?? 0;
+    for (let k = 0; k < STAND_N[tag]; k++) {
+      const [wi, s] = all[Math.floor(rng.r() * all.length)];
+      const dance = belly > 0; if (dance) belly--;
+      const kind = kindOf(tag), sex = dance ? 'f' : rng.r() < 0.5 ? 'm' : 'f', P = CH_PEOPLE[kind + '_' + sex];
+      const cloth = [rng.int(0, CH_TOPS.length - 1), rng.int(0, CH_BOTS.length - 1)];
+      const dx = rng.range(-1.5, 1.5), dz = rng.range(-1.5, 1.5), x = s[0] + dx, z = s[1] + dz;
+      const y = s[4] !== undefined ? s[4] : C[wi].h(x, z), yaw = (s[2] ?? 0) + Math.PI / 2 + rng.range(-0.6, 0.6);
+      jobs.push((async () => {
+        const { o } = await spawn(P.glb, { cloth, horns: P.horns });
+        const c = add(wi, o, await clips[P.sex][dance ? 'belly' : 'idle'], rng.range(0.9, 1.1), rng.r() * 20, (t, p) => p.set(x, y, z, yaw));
+        c.rank = k / STAND_N[tag];
+      })());
+    }
+  }
+  // ---- a few orcs watching the wildebeest
+  for (const h of CH.herds) if (h.tag === 'Kenya' && h.sp === 'wildebeest' && h.n >= 100) for (let k = 0; k < 4; k++) {
+    const a = 1.2 + k * 0.25, x = h.cx + Math.cos(a) * (h.rad + 12), z = h.cz + Math.sin(a) * (h.rad + 12), y = h.yf(x, z), sex = k % 2 ? 'f' : 'm';
+    const cloth = [rng.int(0, CH_TOPS.length - 1), rng.int(0, CH_BOTS.length - 1)], yaw = Math.atan2(h.cx - x, h.cz - z);
+    jobs.push((async () => { const { o } = await spawn(CH_PEOPLE['orc_' + sex].glb, { cloth }); add(h.wi, o, await clips[sex].idle, 1, k * 3, (t, p) => p.set(x, y, z, yaw)); })());
+  }
+  // ---- animals
+  const animal = (wi, sp, clipName, rate, phase, pose, rank = 0) => jobs.push((async () => {
+    const { o, g } = await spawn(`animals/${sp}.glb`, { animal: true });
+    const box = new THREE.Box3().setFromObject(g.scene); const sc = CH_ANIMALS[sp] / Math.max(0.01, box.max.y - box.min.y);
+    o.scale.setScalar(sc); o.name = sp;
+    const cp = g.animations.find(a => a.name === clipName) || g.animations.find(a => a.name === 'Idle') || g.animations[0];
+    const c = add(wi, o, cp, rate, phase, pose); c.rank = rank;
+  })());
+  // walk along a route at the walk clip's pace: stride per cycle ~ 0.75 x height
+  const onRoute = (way, route, sp, n, opts = {}) => {
+    for (let k = 0; k < n; k++) {
+      const gallop = !!opts.gallop, H = CH_ANIMALS[sp], cyc = gallop ? 0.6 : 1.17, v = (gallop ? 2.4 : 0.75) * H / cyc;
+      const dir = opts.dir ?? (rng.r() < 0.5 ? -1 : 1), s0 = (opts.s0 ?? rng.r() * route.len) - k * (opts.gap ?? 0), off = (opts.off ?? 0) + rng.range(-1, 1) * (opts.spread ?? 1);
+      animal(way.wi, sp, gallop ? 'Gallop' : 'Walk', 1, rng.r(), (t, p) => {
+        const s = s0 + dir * v * t; const q = route.at(s); const hd = route.head(s, 3) + (dir < 0 ? Math.PI : 0);
+        const x = q[0] - Math.sin(q[2]) * off, z = q[1] + Math.cos(q[2]) * off;
+        p.set(x, way.yf(x, z) + (way.yOff ?? 0), z, Math.PI / 2 - hd);
+      }, opts.rank ?? 0);
+    }
+  };
+  const grazers = (h, list, n, opts = {}) => {
+    for (let k = 0; k < n; k++) {
+      const sp = list[k % list.length], a = rng.r() * 6.28, d = Math.sqrt(rng.r()) * h.rad * 0.8, x = h.cx + Math.cos(a) * d, z = h.cz + Math.sin(a) * d;
+      const yaw = rng.r() * 6.28, y = h.yf(x, z);
+      animal(h.wi, sp, rng.r() < 0.6 ? 'Eating' : 'Idle', rng.range(0.9, 1.1), rng.r() * 10, (t, p) => p.set(x, y, z, yaw), k / n);
+    }
+  };
+  const circleRun = (h, sp, n, R, gallop) => {
+    const pts = []; for (let i = 0; i < 40; i++) { const a = i / 40 * 6.28; pts.push([h.cx + Math.cos(a) * R, h.cz + Math.sin(a) * R * 0.7]); }
+    onRoute({ wi: h.wi, yf: h.yf }, new Route(pts, true), sp, n, { gallop, dir: 1, s0: 0, gap: gallop ? 7 : 4, spread: 1.5 });
+  };
+  const herds = (tag, sp) => CH.herds.filter(h => h.tag === tag && h.sp === sp);
+  const ways = (tag, variant) => CH.walkways.filter(w => w.tag === tag && (!variant || w.variant === variant));
+  for (const h of herds('Iceland', 'horse')) { grazers(h, ['horse_white', 'horse'], 5); circleRun(h, 'horse', 2, h.rad * 0.9, true); circleRun(h, 'horse_white', 2, h.rad * 0.6, true); }
+  for (const h of herds('Iceland', 'sheep').slice(0, 1)) grazers(h, ['fox'], 1);
+  for (const h of herds('India', 'cow').slice(0, 2)) grazers(h, ['cow', 'bull'], 4);
+  for (const h of herds('Kenya', 'cow')) grazers(h, ['cow', 'bull', 'cow'], 5);
+  for (const h of herds('Kenya', 'buffalo').slice(0, 1)) grazers(h, ['bull'], 3);
+  for (const h of herds('Egypt', 'buffalo').slice(0, 1)) grazers(h, ['bull'], 3);
+  for (const h of herds('Australia', 'cow')) grazers(h, ['cow'], 3);
+  { const w = ways('Japan')[0]; if (w) { onRoute(w, w.routes[0], 'shibainu', 2, { off: 0.6 }); onRoute(w, w.routes[Math.min(1, w.routes.length - 1)], 'shibainu', 1, { off: -0.6 }); } }
+  { const w = ways('Egypt')[1] || ways('Egypt')[0]; if (w) for (let k = 0; k < Math.min(3, w.routes.length); k++) onRoute(w, w.routes[k], 'donkey', 1, { off: 1 }); }
+  { const w = ways('USA', 'pack')[0]; if (w) onRoute(w, w.routes[0], 'donkey', 4, { dir: 1, s0: w.routes[0].len * 0.4, gap: 9, spread: 0.2 }); }
+  { const w = ways('India')[0]; if (w) for (let k = 0; k < 3; k++) onRoute(w, w.routes[k % w.routes.length], k ? 'cow' : 'bull', 1, { off: 2 }); }
+  { const w = ways('Australia')[2] || ways('Australia')[0]; if (w) onRoute(w, w.routes[0], 'husky', 2, { off: 1 }); }
+  for (const h of herds('Kenya', 'wildebeest').slice(0, 1)) circleRun(h, 'bull', 3, h.rad * 1.05, true);
+  { const g = CH.spots.find(g => g.tag === 'Japan' && g.variant === 'hat'); if (g) { const s = g.spots[0]; grazers({ wi: g.wi, cx: s[0] + 25, cz: s[1] + 20, rad: 10, yf: (x, z) => C[g.wi].h(x, z) }, ['deer', 'stag', 'deer'], 3); } }
+  { const g = CH.spots.find(g => g.tag === 'USA'); if (g) { const s = g.spots[0]; grazers({ wi: g.wi, cx: s[0] + 40, cz: s[1] - 30, rad: 12, yf: (x, z) => C[g.wi].h(x, z) }, ['deer', 'stag'], 2); } }
+  const res = await Promise.allSettled(jobs);
+  const bad = res.filter(r => r.status === 'rejected'); if (bad.length) console.warn('characters: ' + bad.length + ' failed', bad[0].reason);
+  console.log('characters', CH.list.length);
+  CH.ready = true;
+}
+// Lord Kevin dancing on Corcovado's pedestal, at statue scale (set up by buildBrazil, filled in once the GLB loads)
+async function loadKevinDancer() {
+  const K = CH.kevin; if (!K) return;
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const g = await new GLTFLoader().loadAsync(CH_DIR + 'characters/lordkevin.glb');
+  const clip = THREE.AnimationClip.parse(await (await fetch(CH_DIR + 'anims/rockdance.json')).json());
+  const o = g.scene; o.scale.setScalar(K.h / 1.7); o.position.set(K.x, K.y, K.z); o.rotation.y = K.yaw;
+  o.traverse(m => { if (m.isMesh) { m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; withCSM(m.material); } });
+  wedges[K.wi].add(o);
+  const mixer = new THREE.AnimationMixer(o); mixer.clipAction(clip).play();
+  K.o = o; K.mixer = mixer;
+}
+const _chp = new THREE.Vector3();
+const CH_POSER = { set(x, y, z, yaw) { this.o.position.set(x, y, z); this.o.rotation.y = yaw; }, o: null };
+UPDATERS.push((t) => { CH.t = t; if (CH.kevin && CH.kevin.mixer) CH.kevin.mixer.setTime(t); });
+// after the camera is posed: show only nearby characters, and pose and animate just those
+PRE_RENDER.push(() => {
+  if (!CH.ready) return;
+  const t = CH.t ?? 0, share = chShare();
+  for (const c of CH.list) {
+    if (c.rank >= share) { c.o.visible = false; continue; }
+    CH_POSER.o = c.o; c.pose(t, CH_POSER);
+    _chp.copy(c.o.position).applyMatrix4(wedges[c.wi].matrixWorld);
+    const vis = _chp.distanceTo(camera.position) * GFX.lodK < CH_MAXD;
+    c.o.visible = vis;
+    if (vis) c.mixer.setTime(t + c.phase);
+  }
+});
+// camera stop in front of the dancing Kevin: {pos, look} in world space at time t
+CH.kevinView = (t) => {
+  const K = CH.kevin; if (!K) return null;
+  return { pos: l2w(K.wi, K.x + 52, K.y + K.h * 0.72, K.z + 18, t).toArray(), look: l2w(K.wi, K.x, K.y + K.h * 0.55, K.z, t).toArray() };
+};
 const TERR = [];
 const COLLIDERS = [];      // {i, x, z, r, top} cylinders in local wedge coords for camera collision
 let flightPose = FLIGHT_POSE;     // guided flight (20_camera.js)
@@ -5650,6 +5864,9 @@ async function buildWorld() {
   }
   if (typeof buildContent === 'function') await buildContent();
   if (PARAMS.get('sitter') !== 'none') { const u = PARAMS.get('sitter'); try { await APT.loadGirl(u || APT.SITTER.glb, u ? null : APT.SITTER.clip); } catch (e) { console.warn('desk sitter not loaded, keeping the placeholder', e); } }
+  // rigged characters and animals: awaited when rendering (deterministic frames); streamed in on the live page
+  const chars = Promise.all([loadCharacters().catch(e => console.warn('characters not loaded', e)), loadKevinDancer().catch(e => console.warn('Kevin not loaded', e))]);
+  if (RENDER_MODE) await chars;
 }
 function poseWorld(t) {
   U.uTime.value = t;
