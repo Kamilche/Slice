@@ -14,8 +14,9 @@ canvas{display:block;width:100%;height:100%;outline:none}
 #hint{position:fixed;left:22px;bottom:22px;padding:14px 18px;background:rgba(12,16,24,.42);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);border-radius:10px;font-size:12px;line-height:1.75;letter-spacing:.02em;transition:opacity 1.6s;z-index:3;pointer-events:none}
 #hint b{font-weight:600;color:#f6d6a8;display:inline-block;min-width:92px}
 #name{position:fixed;left:0;right:0;top:12%;text-align:center;font-size:30px;font-weight:300;letter-spacing:.45em;text-transform:uppercase;text-shadow:0 2px 18px rgba(0,0,0,.45);opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:3}
+#gfx{position:fixed;right:22px;bottom:22px;padding:7px 12px;background:rgba(12,16,24,.42);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);border-radius:8px;font-size:11px;letter-spacing:.08em;opacity:0;transition:opacity 1.2s;pointer-events:none;z-index:3}
 .hide{opacity:0!important}
-body.render #hint,body.render #name,body.render #load{display:none}
+body.render #hint,body.render #name,body.render #load,body.render #gfx{display:none}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}
@@ -31,8 +32,10 @@ body.render #hint,body.render #name,body.render #load{display:none}
 <div><b>0</b>overview &nbsp; <b style="min-width:0">C</b> core</div>
 <div><b>F</b>free flight (WASD, mouse, Shift)</div>
 <div><b>T</b>guided flight</div>
+<div><b>G</b>graphics: auto, high, medium, low</div>
 </div>
 <div id="name"></div>
+<div id="gfx"></div>
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -158,6 +161,7 @@ function wedgeOf(wx, wz) {
 }
 
 const PRE_RENDER = [];   // camera-dependent LOD selection, run after the camera is posed
+const GFX = { lodK: 1 }; // graphics tier state; lodK > 1 makes LOD and fades treat things as farther away (1 in render mode)
 // ---------------------------------------------------------------- progress
 const progressEl = document.getElementById('loadbar');
 let progressSteps = 0; const PROGRESS_TOTAL = 30;
@@ -173,6 +177,7 @@ const U = {
   uSunHaze: { value: new THREE.Color(0xffc488) },
   uHazeDen: { value: 3.6e-5 },
   uPixel: { value: 0.0006 },
+  uLodK: { value: 1 },
   uWakes: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
 };
 
@@ -230,9 +235,9 @@ THREE.ShaderChunk.fog_fragment = `#define SUNDIR_C vec3(${SUN_DIR.x.toFixed(4)},
 // o: {key, uniforms, vHead, vBegin, vEnd, fHead, fColor, fRough, fNormal, fEmis, fEnd}
 function patch(mat, o) {
   const fn = (s) => {
-    Object.assign(s.uniforms, { uTime: U.uTime, uBreath: U.uBreath, uPixel: U.uPixel }, o.uniforms || {});
+    Object.assign(s.uniforms, { uTime: U.uTime, uBreath: U.uBreath, uPixel: U.uPixel, uLodK: U.uLodK }, o.uniforms || {});
     let v = s.vertexShader, f = s.fragmentShader;
-    v = v.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uBreath; varying vec3 vL; varying vec3 vW;\n' + GLSL_NOISE + (o.vHead || ''));
+    v = v.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uBreath; uniform float uLodK; varying vec3 vL; varying vec3 vW;\n' + GLSL_NOISE + (o.vHead || ''));
     v = v.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (o.vBegin || ''));
     v = v.replace('#include <project_vertex>', `#include <project_vertex>
       { vec4 lp = vec4(transformed,1.);
@@ -241,8 +246,8 @@ function patch(mat, o) {
         #endif
         vL = lp.xyz; vW = (modelMatrix*lp).xyz; }
       ` + (o.vEnd || ''));
-    f = f.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uPixel; varying vec3 vL; varying vec3 vW;\n' + GLSL_NOISE + GLSL_BUMP + (o.fHead || ''));
-    f = f.replace('#include <color_fragment>', '#include <color_fragment>\nfloat camDist=length(vW-cameraPosition);\nfloat fpx = max(camDist*uPixel*1.5,1e-4);\n' + (o.fColor || ''));
+    f = f.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uPixel; uniform float uLodK; varying vec3 vL; varying vec3 vW;\n' + GLSL_NOISE + GLSL_BUMP + (o.fHead || ''));
+    f = f.replace('#include <color_fragment>', '#include <color_fragment>\nfloat camDist=length(vW-cameraPosition)*uLodK;\nfloat fpx = max(camDist*uPixel*1.5,1e-4);\n' + (o.fColor || ''));
     if (o.fRough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + o.fRough);
     if (o.fNormal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + o.fNormal);
     if (o.fEmis) f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + o.fEmis);
@@ -258,8 +263,8 @@ function patch(mat, o) {
 function depthFor(o) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: U.uTime, uBreath: U.uBreath }, o.uniforms || {});
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uBreath;\n' + GLSL_NOISE + (o.vHead || ''))
+    Object.assign(s.uniforms, { uTime: U.uTime, uBreath: U.uBreath, uLodK: U.uLodK }, o.uniforms || {});
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uBreath; uniform float uLodK;\n' + GLSL_NOISE + (o.vHead || ''))
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (o.vBegin || ''));
   };
   m.customProgramCacheKey = () => 'd_' + o.key;
@@ -746,7 +751,7 @@ const _cw = new THREE.Vector3();
 function updateTerrainLOD() {
   for (const c of TERRAIN_CHUNKS) {
     _cw.copy(c.center).applyMatrix4(wedges[c.wedge].matrixWorld);
-    const d = Math.max(0, _cw.distanceTo(camera.position) - c.rad);
+    const d = Math.max(0, _cw.distanceTo(camera.position) - c.rad) * GFX.lodK;
     c.hi.visible = d < 700; c.lo.visible = d >= 700 && d < 2600; c.lo2.visible = d >= 2600;
   }
 }
@@ -1799,6 +1804,86 @@ function resize(w, h) {
 }
 resize(window.innerWidth, window.innerHeight);
 window.addEventListener('resize', () => { if (!RENDER_MODE) resize(window.innerWidth, window.innerHeight); });
+
+// ---------------------------------------------------------------- adaptive graphics quality (live page only)
+// Starts on High and steps down only when the frame rate sustainedly misses the target; steps back up, with a
+// growing back-off, when there is clear headroom. G cycles Auto / High / Medium / Low; ?quality=low etc. also works.
+// Render mode never touches any of this: renderAt(t) always draws with the fixed High settings above.
+const QUALITY_TIERS = {
+  high: { label: 'High', pr: 1.5, msaa: 4, shadow: 2048, lodK: 1.0, bloom: true },
+  medium: { label: 'Medium', pr: 1.0, msaa: 0, shadow: 1024, lodK: 1.4, bloom: true },
+  low: { label: 'Low', pr: 0.75, msaa: 0, shadow: 1024, lodK: 2.0, bloom: false },
+};
+const TIER_ORDER = ['high', 'medium', 'low'];
+const TARGET_FPS = 40;
+function applyTier(name) {
+  const q = QUALITY_TIERS[name];
+  const pr = Math.min(window.devicePixelRatio || 1, q.pr);
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+  for (const rt of [composer.renderTarget1, composer.renderTarget2]) if (rt.samples !== q.msaa) { rt.samples = q.msaa; rt.dispose(); }
+  if (csm.shadowMapSize !== q.shadow) {
+    csm.shadowMapSize = q.shadow;
+    for (const l of csm.lights) { l.shadow.mapSize.set(q.shadow, q.shadow); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } }
+  }
+  GFX.lodK = q.lodK; U.uLodK.value = q.lodK;
+  bloom.enabled = q.bloom;
+  resize(window.innerWidth, window.innerHeight);
+}
+function startQuality() {
+  const PREFS = ['auto', ...TIER_ORDER];
+  let stored = null; try { stored = localStorage.getItem('ws-quality'); } catch (e) { }
+  let pref = PARAMS.get('quality') || stored || 'auto'; if (!PREFS.includes(pref)) pref = 'auto';
+  let tier = pref === 'auto' ? 'high' : pref;
+  const MISS_MS = 1000 / TARGET_FPS * 1.1;   // a frame slower than ~36 fps counts as a miss
+  const UP_MS = 1000 / (TARGET_FPS * 1.25);  // step up only if 90% of frames beat 50 fps
+  let samples = [], last = 0, settle = 0, nextEval = 0, upAt = -1, upWait = 20, upBlock = 0;
+  const label = document.getElementById('gfx'); let labelTimer = 0;
+  const fps = () => { if (samples.length < 10) return 0; let sum = 0; for (const d of samples) sum += d; return Math.round(1000 * samples.length / sum); };
+  const show = () => {
+    const f = fps();
+    label.textContent = 'Graphics: ' + (pref === 'auto' ? 'Auto · ' + QUALITY_TIERS[tier].label : QUALITY_TIERS[tier].label) + (f ? ' · ' + f + ' fps' : '');
+    label.style.opacity = 1; clearTimeout(labelTimer); labelTimer = setTimeout(() => { label.style.opacity = 0; }, 3200);
+  };
+  const set = (t, why) => {
+    if (t === tier) return; tier = t; applyTier(t); samples = []; settle = performance.now() + 2500;
+    console.log('graphics', t, why || ''); show();
+  };
+  const tick = () => {
+    const now = performance.now(); const dt = last ? now - last : 0; last = now;
+    if (!dt) return;
+    if (document.hidden || dt > 2000) { samples = []; settle = now + 1000; return; } // tab switch or a long stall: not a GPU signal
+    if (now < settle) return;
+    samples.push(dt); let sum = 0; for (const d of samples) sum += d;
+    while (samples.length > 1 && sum - samples[0] > 8000) sum -= samples.shift();   // keep about 8 s
+    if (pref !== 'auto' || now < nextEval) return; nextEval = now + 500;   // manual tiers still sample, for the fps readout
+    const idx = TIER_ORDER.indexOf(tier);
+    // down: over the last ~3 s, more than a quarter of frames missed the target
+    let n = 0, miss = 0, acc = 0;
+    for (let i = samples.length - 1; i >= 0 && acc < 3000; i--) { acc += samples[i]; n++; if (samples[i] > MISS_MS) miss++; }
+    if (acc >= 3000 && miss > n * 0.25 && idx < TIER_ORDER.length - 1) {
+      if (upAt > 0 && now - upAt < 20000) { upWait = Math.min(upWait * 2, 600); }  // the last step up did not hold: wait longer next time
+      upAt = -1; upBlock = now + upWait * 1000;
+      set(TIER_ORDER[idx + 1], `(${miss}/${n} frames over ${MISS_MS.toFixed(1)} ms)`); return;
+    }
+    // up: a full 8 s window with clear headroom, and not inside the back-off
+    if (idx > 0 && sum >= 7500 && now > upBlock) {
+      const sorted = samples.slice().sort((a, b) => a - b); const p90 = sorted[Math.floor(sorted.length * 0.9)];
+      if (p90 < UP_MS) { upAt = now; set(TIER_ORDER[idx - 1], `(p90 ${p90.toFixed(1)} ms)`); }
+    }
+  };
+  const choose = (p) => {
+    if (!PREFS.includes(p)) return; pref = p;
+    try { localStorage.setItem('ws-quality', pref); } catch (e) { }
+    upWait = 20; upBlock = 0; upAt = -1;
+    if (pref === 'auto') { samples = []; settle = performance.now() + 1500; show(); } else if (pref !== tier) set(pref, '(manual)'); else show();
+  };
+  const cycle = () => choose(PREFS[(PREFS.indexOf(pref) + 1) % PREFS.length]);
+  document.addEventListener('visibilitychange', () => { samples = []; last = 0; settle = performance.now() + 1000; });
+  if (tier !== 'high') applyTier(tier);
+  settle = performance.now() + 4000;  // let shaders and buffers warm up before judging
+  window.__gfx = { get: () => ({ pref, tier, fps: fps() }), set: choose };
+  return { tick, cycle, show };
+}
 const _v = new THREE.Vector3();
 function updateShimmer() {
   const pr = renderer.getPixelRatio(); const W = window.innerWidth * pr, H = window.innerHeight * pr;
@@ -2246,7 +2331,7 @@ const ACTOR_VBEGIN = /* glsl */`
     io = instanceMatrix * io;
     #endif
     vec3 ow = (modelMatrix * io).xyz;
-    gFade = 1.0 - smoothstep(uFadeR.x, uFadeR.y, length(ow - cameraPosition));
+    gFade = 1.0 - smoothstep(uFadeR.x, uFadeR.y, length(ow - cameraPosition) * uLodK);
     transformed = p * gFade;
   }
 `;
@@ -2329,7 +2414,7 @@ class Crowd {
   // should this crowd be updated/drawn this frame?
   active() {
     const w = _cw.copy(this.center).applyMatrix4(this.parent.matrixWorld);
-    const d = Math.max(0, w.distanceTo(camera.position) - this.radius);
+    const d = Math.max(0, w.distanceTo(camera.position) - this.radius) * GFX.lodK;
     this.mesh.visible = d < this.maxDist;
     return this.mesh.visible;
   }
@@ -2421,8 +2506,8 @@ class Field {
     const parent = wedges[this.wi];
     for (const cell of this.cells) {
       _cw.copy(cell.c).applyMatrix4(parent.matrixWorld);
-      const d = _cw.distanceTo(camera.position);
-      const dmin = Math.max(0, d - cell.rad), dmax = d + cell.rad;
+      const d = _cw.distanceTo(camera.position) * GFX.lodK, rad = cell.rad * GFX.lodK;
+      const dmin = Math.max(0, d - rad), dmax = d + rad;
       this.levels.forEach((L, li) => { cell.meshes[li].visible = dmax >= L.near && dmin <= L.far; });
     }
   }
@@ -4926,6 +5011,7 @@ function startLive() {
   const hint = document.getElementById('hint'), nameEl = document.getElementById('name');
   hint.classList.remove('hide'); let hintTimer = setTimeout(() => hint.classList.add('hide'), 9000);
   const showHint = () => { hint.classList.remove('hide'); clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.classList.add('hide'), 6000); };
+  const gfx = startQuality();
   let toastTimer = 0; const toast = (s) => { nameEl.textContent = s; nameEl.classList.remove('hide'); nameEl.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => { nameEl.style.opacity = 0; }, 2600); };
   // orbit state: target + spherical (r, azimuth th, polar ph from +y)
   const tgt = new THREE.Vector3(0, -100, 0); let r = 7600, th = -0.52, ph = 1.12;
@@ -4989,6 +5075,7 @@ function startLive() {
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase(); free.keys[k] = true; if (e.key === 'Shift') free.keys.shift = true;
     if (mode === 'free' && 'wasdqe'.includes(k) && k.length === 1) return;
+    if (k === 'g') { gfx.cycle(); return; }
     if (k === 't') { if (mode === 'tour') { endTour(); return; } if (mode === 'free') endFree(); auto = false; startTour(); return; }
     if (mode === 'tour' && k !== 'shift') endTour();
     if (k >= '1' && k <= '8') { if (mode === 'free') endFree(); goCountry(+k - 1); input(); }
@@ -5002,6 +5089,7 @@ function startLive() {
   let last = performance.now() / 1000; const t0 = last;
   toast('World Slices');
   function frame() {
+    gfx.tick();
     const now = performance.now() / 1000; const dt = Math.min(0.1, now - last); last = now;
     if (mode === 'tour') { wt = now - tour; if (wt >= 100) { endTour(); } } else wt += dt;
     poseWorld(wt);
