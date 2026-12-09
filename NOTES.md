@@ -85,6 +85,27 @@ Clockwise from Japan, the wedges are:
   sets the speed.
 - `T`: guided flight from the video. Any input hands control back.
 - The hint panel fades after a few seconds. A minimal loader shows while the world builds.
+- `G`: graphics quality, cycling Auto, High, Medium, Low. The choice is remembered in the browser; `?quality=low`
+  (or `high`, `medium`, `auto`) in the URL sets it too. A small label bottom right shows the tier and fps.
+
+## Adaptive graphics quality
+
+The live page starts on High and watches frame times against a 40 fps target. If more than a quarter of the frames
+in the last 3 s run slower than about 36 fps, it steps down one tier. It steps back up only when 90% of the frames
+over 8 s beat 50 fps, and not sooner than 20 s after a step down; if a step up fails within 20 s, that wait doubles
+(up to 10 minutes), so it does not flap. Tab switches and long stalls are ignored, and the first 4 s after load and
+2.5 s after each change are not judged.
+
+| Tier | Pixel ratio cap | MSAA | Shadow maps | LOD distances | Bloom |
+|---|---|---|---|---|---|
+| High | 1.5 | 4x | 2048 | as built | on |
+| Medium | 1.0 | off (the edge-smoothing pass stays) | 1024 | 1/1.4 | on |
+| Low | 0.75 | off | 1024 | 1/2 | off |
+
+LOD distances shrink through one multiplier (`GFX.lodK` on the CPU, `uLodK` in the shaders) that scales camera
+distance for terrain chunks, vegetation fields, crowds and the dithered fades, so the crossfades stay smooth at
+every tier. Render mode (`?render=1`) never runs the monitor and keeps the High settings with `uLodK = 1`; frames
+at t = 12.3, 61.7 and 93.5 were byte-identical before and after this change.
 
 ## Rendering the video
 
