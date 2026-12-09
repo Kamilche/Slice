@@ -83,7 +83,10 @@ Clockwise from Japan, the wedges are:
 - `C`: fly down a gap to the core.
 - `F`: free flight. WASD to move, mouse to look, Q/E down/up, Shift for faster, speed scales with altitude, wheel
   sets the speed.
-- `T`: guided flight from the video. Any input hands control back.
+- `T`: guided flight along the video's path (about 131 s). It slows almost to a hover over seven crowds (Japan town, Egypt
+  village, Brazil beach, India bazaar and Taj gardens, Australia harbour steps, Kenya Maasai village), turning and zooming
+  toward each while the people keep moving at normal speed (`TOUR_HOLDS` in index.html). The 100 s video path is unchanged.
+  Any input hands control back.
 - `I`: fly to a lit third-floor apartment in the Tokyo town and look in through the balcony door. The camera rides the
   wedge's breathing while you orbit there; panning, zooming or another key lets go.
 - The hint panel fades after a few seconds. A minimal loader shows while the world builds.

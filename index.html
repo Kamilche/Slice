@@ -5410,8 +5410,9 @@ function natSpline(ts, ys, t) {
   const dt = t - ts[k]; return ys[k] + b[k] * dt + c[k] * dt * dt + d[k] * dt * dt * dt;
 }
 const _fp = new THREE.Vector3(), _fl = new THREE.Vector3();
-function rawFlight(t) {
-  const ts = FLIGHT.map(k => k.t); const P = FLIGHT.map(k => specPos(k.p, t, _fp).toArray()); const L = FLIGHT.map(k => specPos(k.l, t, _fl).toArray());
+// t: position along the path; wt: world time the knots are anchored at (the wedges breathe), equal to t except in the slowed live tour
+function rawFlight(t, wt = t) {
+  const ts = FLIGHT.map(k => k.t); const P = FLIGHT.map(k => specPos(k.p, wt, _fp).toArray()); const L = FLIGHT.map(k => specPos(k.l, wt, _fl).toArray());
   const tt = clamp(t, 0, 100);
   const p = [0, 1, 2].map(a => natSpline(ts, P.map(q => q[a]), tt)); const l = [0, 1, 2].map(a => natSpline(ts, L.map(q => q[a]), tt));
   const fov = natSpline(ts, FLIGHT.map(k => k.fov), tt);
@@ -5426,10 +5427,11 @@ function groundAt(wx, wz, t) {
   return h;
 }
 let FLIGHT_TAB = null;
-function buildFlightTable() {
-  const N = 3001, lift = new Float32Array(N), yaw = new Float32Array(N);
+// per-frame terrain lift and bank for a flight; pathAt(t) maps world time to the position along the path
+function buildFlightTable(N = 3001, pathAt = (t) => t) {
+  const lift = new Float32Array(N), yaw = new Float32Array(N);
   for (let f = 0; f < N; f++) {
-    const t = f / 30; const r = rawFlight(t);
+    const t = f / 30; const r = rawFlight(pathAt(t), t);
     let need = 0; for (const [ox, oz] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) { const g = groundAt(r.p[0] + ox, r.p[2] + oz, t); if (g > -1e9) need = Math.max(need, g + 5 - r.p[1]); }
     lift[f] = Math.max(0, need); yaw[f] = Math.atan2(r.l[2] - r.p[2], r.l[0] - r.p[0]);
   }
@@ -5439,14 +5441,61 @@ function buildFlightTable() {
   // bank from the yaw rate, gently smoothed, never more than 12 degrees
   const rate = new Float32Array(N); for (let f = 1; f < N - 1; f++) { let d = yaw[f + 1] - yaw[f - 1]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; rate[f] = d * 15; }
   const roll = blur(rate.map(r => clamp(-r * 0.22, -0.21, 0.21)), 12, 36);
-  FLIGHT_TAB = { lift: L, roll, need: lift };
+  return { lift: L, roll, need: lift };
 }
+// focus: optional { p: world point, k: 0..1 } to turn toward and zoom in on
+function poseFromTable(tab, s, wt, focus = null) {
+  const r = rawFlight(s, wt); const n = tab.lift.length - 1; const f = clamp(wt * 30, 0, n); const f0 = Math.floor(f), f1 = Math.min(n, f0 + 1), u = f - f0;
+  const lift = lerp(tab.lift[f0], tab.lift[f1], u), roll = lerp(tab.roll[f0], tab.roll[f1], u);
+  camera.position.set(r.p[0], r.p[1] + lift, r.p[2]); camera.up.set(0, 1, 0);
+  let lx = r.l[0], ly = r.l[1] + lift * 0.6, lz = r.l[2], fov = r.fov;
+  if (focus && focus.k > 0) {
+    const q = focus.p, k = focus.k, d = camera.position.distanceTo(q);
+    lx = lerp(lx, q.x, k); ly = lerp(ly, q.y, k); lz = lerp(lz, q.z, k);
+    fov = lerp(fov, clamp(2 * Math.atan(20 / d) * 180 / Math.PI, 10, fov), k); // frame roughly 40 m around the crowd
+  }
+  camera.fov = fov; camera.lookAt(lx, ly, lz); camera.rotateZ(roll * (1 - (focus ? focus.k : 0))); camera.updateProjectionMatrix();
+}
+// the 100 s video flight
 function FLIGHT_POSE(t) {
-  if (!FLIGHT_TAB) buildFlightTable();
-  const r = rawFlight(t); const f = clamp(t * 30, 0, 3000); const f0 = Math.floor(f), f1 = Math.min(3000, f0 + 1), u = f - f0;
-  const lift = lerp(FLIGHT_TAB.lift[f0], FLIGHT_TAB.lift[f1], u), roll = lerp(FLIGHT_TAB.roll[f0], FLIGHT_TAB.roll[f1], u);
-  camera.fov = r.fov; camera.position.set(r.p[0], r.p[1] + lift, r.p[2]); camera.up.set(0, 1, 0);
-  camera.lookAt(r.l[0], r.l[1] + lift * 0.6, r.l[2]); camera.rotateZ(roll); camera.updateProjectionMatrix();
+  if (!FLIGHT_TAB) FLIGHT_TAB = buildFlightTable();
+  poseFromTable(FLIGHT_TAB, t, t);
+}
+// the live guided flight (T): the same path, but it slows almost to a hover over the crowds while the world (and the people) run at
+// normal speed, and turns and zooms toward each crowd so the people read.
+// holds: [path time, half width (path s), speed at the centre, focus ([wedge, x, y, z] wedge-local) or null]
+const TOUR_HOLDS = [   // focus y null: stand-height above the ground there
+  [13.0, 2.0, 0.2, [0, 1240, null, 190]],   // Japan: the town streets
+  [24.4, 1.8, 0.2, [1, 1270, null, 150]],   // Egypt: the village market
+  [44.5, 1.8, 0.2, [3, 1943, 2, -355]],     // Brazil: the beach
+  [63.3, 1.5, 0.22, [5, 1290, 8, -349]],    // India: the bazaar street
+  [66.8, 2.0, 0.2, [5, 1802, 8, 1]],        // India: the Taj Mahal
+  [73.9, 1.7, 0.2, [6, 1960, 11, -134]],    // Australia: the harbour steps
+  [84.4, 1.8, 0.2, [7, 912, 22, -132]],     // Kenya: the Maasai village
+];
+const holdW = (x) => Math.abs(x) < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * x) : 0;
+const tourSpeed = (s) => { let v = 1; for (const [c, w, m] of TOUR_HOLDS) v = Math.min(v, 1 - (1 - m) * holdW((s - c) / w)); return v; };
+const _foc = { p: new THREE.Vector3(), k: 0 };
+function tourFocus(s, wt) {
+  _foc.k = 0;
+  for (const [c, w, , fp] of TOUR_HOLDS) { if (!fp) continue; const k = holdW((s - c) / (w * 1.1)); if (k > _foc.k) { _foc.k = k; l2w(fp[0], fp[1], fp[2] ?? C[fp[0]].h(fp[1], fp[3]) + 1, fp[3], wt, _foc.p); } }
+  _foc.k = _foc.k * _foc.k * (3 - 2 * _foc.k); return _foc;
+}
+let TOUR = null;
+function buildTour() {
+  // integrate dt = ds / speed(s) to map world time -> path time
+  const S = []; let e = 0; const ds = 1 / 600;
+  for (let s = 0; s < 100; s += ds) { S.push(s); e += ds / tourSpeed(s + ds / 2); }
+  const dur = e, N = Math.ceil(dur * 30) + 1, map = new Float32Array(N);
+  e = 0; let k = 0;
+  for (let f = 0; f < N; f++) { const tf = f / 30; while (k < S.length && e + ds / tourSpeed(S[k] + ds / 2) <= tf) { e += ds / tourSpeed(S[k] + ds / 2); k++; } map[f] = Math.min(100, k * ds + (tf - e) * tourSpeed(k * ds)); }
+  const pathAt = (t) => { const f = clamp(t * 30, 0, N - 1); const f0 = Math.floor(f), f1 = Math.min(N - 1, f0 + 1); return lerp(map[f0], map[f1], f - f0); };
+  TOUR = { dur, pathAt, tab: buildFlightTable(N, pathAt) };
+  return TOUR;
+}
+function TOUR_POSE(t) {
+  if (!TOUR) buildTour();
+  const s = TOUR.pathAt(t); poseFromTable(TOUR.tab, s, t, tourFocus(s, t));
 }
 
 // ================================================================ live page: orbit / pan / zoom-to-cursor, fly-to, free flight, guided flight
@@ -5519,7 +5568,7 @@ function startLive() {
   const goCore = () => { const d = GAPDIR(7); flyTo({ tgt: new THREE.Vector3(0, -330, 0), r: 240, th: Math.atan2(d[1], d[0]), ph: 1.35 }, 4); toast('The Core'); };
   const startFree = () => { mode = 'free'; free.pos.copy(camera.position); const d = new THREE.Vector3(); camera.getWorldDirection(d); free.yaw = Math.atan2(-d.x, -d.z); free.pitch = Math.asin(clamp(d.y, -1, 1)); toast('Free flight'); };
   const endFree = () => { mode = 'orbit'; const d = new THREE.Vector3(); camera.getWorldDirection(d); r = 300; tgt.copy(camera.position).addScaledVector(d, r); const o = camera.position.clone().sub(tgt); th = Math.atan2(o.z, o.x); ph = Math.acos(clamp(o.y / r, -1, 1)); };
-  const startTour = () => { mode = 'tour'; tour = performance.now() / 1000; toast('Guided flight'); };
+  const startTour = () => { if (!TOUR) buildTour(); mode = 'tour'; tour = performance.now() / 1000; toast('Guided flight'); };
   function endTour() { mode = 'orbit'; tour = null; const d = new THREE.Vector3(); camera.getWorldDirection(d); r = 600; tgt.copy(camera.position).addScaledVector(d, r); const o = camera.position.clone().sub(tgt); th = Math.atan2(o.z, o.x); ph = Math.acos(clamp(o.y / r, -1, 1)); }
   window.addEventListener('keydown', e => {
     const k = e.key.toLowerCase(); free.keys[k] = true; if (e.key === 'Shift') free.keys.shift = true;
@@ -5542,9 +5591,9 @@ function startLive() {
   function frame() {
     gfx.tick();
     const now = performance.now() / 1000; const dt = Math.min(0.1, now - last); last = now;
-    if (mode === 'tour') { wt = now - tour; if (wt >= 100) { endTour(); } } else wt += dt;
+    if (mode === 'tour') { wt = now - tour; if (wt >= TOUR.dur) { endTour(); } } else wt += dt;
     poseWorld(wt);
-    if (mode === 'tour') FLIGHT_POSE(wt);
+    if (mode === 'tour') TOUR_POSE(wt);
     else if (mode === 'free') {
       const K = free.keys; const alt = Math.max(0, free.pos.y - groundAt(free.pos.x, free.pos.z, wt)); const sp = free.speed * (K.shift ? 4 : 1) * dt * clamp(alt / 60, 0.12, 10);
       const fwd = new THREE.Vector3(-Math.sin(free.yaw) * Math.cos(free.pitch), Math.sin(free.pitch), -Math.cos(free.yaw) * Math.cos(free.pitch));
