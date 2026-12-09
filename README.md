@@ -1,6 +1,6 @@
 # Slice of Life: World Slices XL
 
-**Live page:** https://kamilche.github.io/Slice/
+**Live page:** https://www.kamilche.com/
 
 A floating disc of eight country wedges (Japan, Egypt, Iceland, Brazil, United States, India, Australia, Kenya) over a golden-hour cloud sea, built in three.js.
 
