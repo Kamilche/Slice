@@ -84,6 +84,8 @@ Clockwise from Japan, the wedges are:
 - `F`: free flight. WASD to move, mouse to look, Q/E down/up, Shift for faster, speed scales with altitude, wheel
   sets the speed.
 - `T`: guided flight from the video. Any input hands control back.
+- `I`: fly to a lit third-floor apartment in the Tokyo town and look in through the balcony door. The camera rides the
+  wedge's breathing while you orbit there; panning, zooming or another key lets go.
 - The hint panel fades after a few seconds. A minimal loader shows while the world builds.
 - `G`: graphics quality, cycling Auto, High, Medium, Low. The choice is remembered in the browser; `?quality=low`
   (or `high`, `medium`, `auto`) in the URL sets it too. A small label bottom right shows the tier and fps.
@@ -106,6 +108,36 @@ LOD distances shrink through one multiplier (`GFX.lodK` on the CPU, `uLodK` in t
 distance for terrain chunks, vegetation fields, crowds and the dithered fades, so the crossfades stay smooth at
 every tier. Render mode (`?render=1`) never runs the monitor and keeps the High settings with `uLodK = 1`; frames
 at t = 12.3, 61.7 and 93.5 were byte-identical before and after this change.
+
+## Interiors
+
+**The apartment.** One block of the Tokyo town holds a four-storey concrete apartment building (facing +z, wedge-local
+about x 1173, z 121). On its third floor a balcony door opens onto a real room: wood floor, desk with lamp, mug,
+plant and books, a monitor showing a code editor that fills line by line as he types, keyboard with a soft backlight,
+a pink office chair, a bed with a checked duvet and a sleeping cat whose tail flicks, a bookshelf with a maneki-neko,
+posters, fairy lights, curtains, and a teru teru bozu hanging on the balcony. The room is its own set of meshes with
+a small shader lit only by the desk lamp, the monitor and the fairy lights (positions passed in view space each
+frame), so it costs no scene lights. The building's facade is built from boxes laid on the window grid so the real
+opening lines up with the painted windows around it.
+
+**Who sits there.** Lord Kevin (`assets/characters/lordkevin.glb`, the user's model with its textures re-encoded as
+1024 JPEGs: 1.7 MB instead of 14.6 MB) plays the Mixamo typing clip (`assets/anims/typing.json`, an
+`AnimationClip.toJSON` of the FBX: rotations plus the hips position scaled to his metres). The clip is posed with
+`mixer.setTime(t)`, so render mode stays deterministic. `APT.SITTER` names the files; `?sitter=<url.glb>` seats
+another glTF (origin on the floor below the seat, facing +z, metres, its own `/typ/i` clip), and `?sitter=none`
+keeps the built-in placeholder (a girl in a hoodie and headphones who types in bursts and glances out of the window).
+If the GLB can't load, the placeholder stays. `APT.view(t)` gives the world-space camera framing used by `I`.
+
+**Every other window.** Window-grid facades (Tokyo, Rio, Sydney homes) and glass office towers now use interior
+mapping: each window cell is a box room traced in the fragment shader, with walls, floor (planks or tatami),
+ceiling and lamp; on High, a piece of furniture and sometimes a person in lit rooms, and a television flickering in
+some dark ones. Offices get strip lights, a desk row and people. It fades back to the old flat glow once a window
+is a few pixels wide. Tiers: High rooms with furniture and people, Medium bare rooms, Low the old flat glass
+(`uIntQ`). The face seed is snapped to 1/256 before hashing; the interpolated seed's last-bit wobble had been
+turning into per-pixel speckle on a few windows.
+
+Determinism: frames at t = 12.3, 61.7 (guided flight) and 9.5 (apartment view) were byte-identical across two
+browser sessions.
 
 ## Rendering the video
 

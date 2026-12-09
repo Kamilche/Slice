@@ -32,6 +32,7 @@ body.render #hint,body.render #name,body.render #load,body.render #gfx{display:n
 <div><b>0</b>overview &nbsp; <b style="min-width:0">C</b> core</div>
 <div><b>F</b>free flight (WASD, mouse, Shift)</div>
 <div><b>T</b>guided flight</div>
+<div><b>I</b>peek into a Tokyo apartment</div>
 <div><b>G</b>graphics: auto, high, medium, low</div>
 </div>
 <div id="name"></div>
@@ -178,6 +179,7 @@ const U = {
   uHazeDen: { value: 3.6e-5 },
   uPixel: { value: 0.0006 },
   uLodK: { value: 1 },
+  uIntQ: { value: 2 },     // interior-mapped windows: 2 rooms with furniture and people, 1 bare rooms, 0 flat glass
   uWakes: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
 };
 
@@ -1810,9 +1812,9 @@ window.addEventListener('resize', () => { if (!RENDER_MODE) resize(window.innerW
 // growing back-off, when there is clear headroom. G cycles Auto / High / Medium / Low; ?quality=low etc. also works.
 // Render mode never touches any of this: renderAt(t) always draws with the fixed High settings above.
 const QUALITY_TIERS = {
-  high: { label: 'High', pr: 1.5, msaa: 4, shadow: 2048, lodK: 1.0, bloom: true },
-  medium: { label: 'Medium', pr: 1.0, msaa: 0, shadow: 1024, lodK: 1.4, bloom: true },
-  low: { label: 'Low', pr: 0.75, msaa: 0, shadow: 1024, lodK: 2.0, bloom: false },
+  high: { label: 'High', pr: 1.5, msaa: 4, shadow: 2048, lodK: 1.0, bloom: true, interior: 2 },
+  medium: { label: 'Medium', pr: 1.0, msaa: 0, shadow: 1024, lodK: 1.4, bloom: true, interior: 1 },
+  low: { label: 'Low', pr: 0.75, msaa: 0, shadow: 1024, lodK: 2.0, bloom: false, interior: 0 },
 };
 const TIER_ORDER = ['high', 'medium', 'low'];
 const TARGET_FPS = 40;
@@ -1825,7 +1827,7 @@ function applyTier(name) {
     csm.shadowMapSize = q.shadow;
     for (const l of csm.lights) { l.shadow.mapSize.set(q.shadow, q.shadow); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } }
   }
-  GFX.lodK = q.lodK; U.uLodK.value = q.lodK;
+  GFX.lodK = q.lodK; U.uLodK.value = q.lodK; U.uIntQ.value = q.interior;
   bloom.enabled = q.bloom;
   resize(window.innerWidth, window.innerHeight);
 }
@@ -2025,11 +2027,72 @@ class GB {
 }
 
 // ================================================================ architecture material
+const ROOM_GLSL = /* glsl */`
+// interior mapping: the view ray d enters a window cell at o (metres: x along the facade, y up, z = 0, z grows into
+// the building) and lands in a box room of size S behind it. kind 0 = home, 1 = office; q 2 adds furniture and people.
+vec3 roomRad(vec3 o, vec3 d, vec3 S, float seed, float lit, float kind, float q, float tm) {
+  d.z = max(d.z, 0.02); d.x = abs(d.x) < 1e-4 ? 1e-4 : d.x; d.y = abs(d.y) < 1e-4 ? 1e-4 : d.y;
+  vec3 tw = (step(0.0, d) * S - o) / d;
+  float t = min(tw.x, min(tw.y, tw.z));
+  vec3 h = o + d * t;
+  float r1 = h12(vec2(seed, 1.3)), r2 = h12(vec2(seed, 2.7)), r3 = h12(vec2(seed, 4.1));
+  vec3 wallC = kind > 0.5 ? vec3(0.8, 0.8, 0.78) : mix(vec3(0.88, 0.82, 0.72), vec3(0.72, 0.8, 0.84), r1) * (0.85 + 0.2 * r2);
+  bool isC = t == tw.y && d.y > 0.0, isF = t == tw.y && d.y < 0.0;
+  vec3 c = wallC * (t == tw.z ? 0.95 : 0.88);
+  if (isF) c = (kind > 0.5 ? vec3(0.32, 0.33, 0.36) : mix(vec3(0.5, 0.36, 0.24), vec3(0.7, 0.66, 0.46), step(0.6, r3))) * (0.88 + 0.12 * step(0.5, fract(h.x * (kind > 0.5 ? 1.0 : 5.0))));
+  if (isC) c = vec3(0.92, 0.91, 0.88);
+  vec3 lampP = vec3(S.x * 0.5, S.y - 0.1, S.z * 0.5);
+  if (q > 1.5) {
+    // furniture across part of the room (sofa, shelf or a desk row), and sometimes someone in front of it
+    float zc = S.z * (kind > 0.5 ? 0.35 : 0.55 + 0.2 * r2);
+    float tc = (zc - o.z) / d.z;
+    if (tc < t) {
+      vec3 p = o + d * tc;
+      float x0 = kind > 0.5 ? 0.0 : S.x * (0.05 + 0.3 * r1), x1 = kind > 0.5 ? S.x : x0 + S.x * (0.35 + 0.25 * r3);
+      float top = kind > 0.5 ? 0.75 : (r2 < 0.5 ? 0.85 : 1.7);
+      if (p.x > x0 && p.x < x1 && p.y < top) { t = tc; h = p; isC = false; isF = false;
+        c = kind > 0.5 ? vec3(0.55, 0.53, 0.5) : (r2 < 0.5 ? mix(vec3(0.35, 0.4, 0.55), vec3(0.62, 0.4, 0.35), r3) : vec3(0.45, 0.32, 0.22));
+        c *= 0.75 + 0.25 * step(top - 0.1, p.y) + (r2 >= 0.5 && kind < 0.5 ? 0.3 * step(0.5, fract(p.y / 0.42)) * step(0.05, fract(p.x * 9.0)) : 0.0); }
+    }
+    if (lit > 0.5 && h12(vec2(seed, 8.8)) > (kind > 0.5 ? 0.4 : 0.7)) {
+      float zp = zc - 0.4, tp = (zp - o.z) / d.z;
+      if (tp < t) {
+        vec3 p = o + d * tp;
+        float px = S.x * (0.3 + 0.4 * h12(vec2(seed, 7.7))) + 0.25 * sin(tm * 0.21 + seed * 6.0);
+        float sit = step(0.5, h12(vec2(seed, 9.9))) * 0.4;
+        float body = step(abs(p.x - px), 0.2 - 0.05 * step(p.y, 0.8 - sit)) * step(p.y, 1.38 - sit);
+        float headM = step(length(vec2(p.x - px, p.y - 1.52 + sit)), 0.11);
+        if (body + headM > 0.5) { t = tp; h = p; isC = false; isF = false;
+          c = headM > 0.5 ? vec3(0.25, 0.18, 0.14) : mix(vec3(0.2, 0.22, 0.3), vec3(0.55, 0.3, 0.3), h12(vec2(seed, 3.3))); }
+      }
+    }
+  }
+  float dl = length(h - lampP);
+  vec3 lc = kind > 0.5 ? vec3(0.9, 0.95, 1.0) : mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.88, 0.72), r2);
+  vec3 rad = c * lc * (0.45 + 1.1 / (1.0 + dl * dl * 0.25)) * lit;
+  // unlit rooms: dim daylight fading toward the back; a few have a television flickering
+  rad += c * vec3(0.05, 0.05, 0.056) * (1.0 - lit) * (1.25 - 0.7 * clamp(h.z / S.z, 0.0, 1.0));
+  if (lit < 0.5 && r3 > 0.85) rad += c * vec3(0.2, 0.3, 0.55) * (0.4 + 0.6 * vn2(vec2(tm * 4.0, seed)));
+  if (isC) rad += lit * (kind > 0.5 ? vec3(2.2) * step(fract(h.z / 2.4), 0.07) * step(0.12, fract(h.x / 3.0)) : lc * 3.0 * (1.0 - smoothstep(0.17, 0.21, length(h.xz - lampP.xz))));
+  return rad;
+}
+`;
 const ARCH_FRAG = /* glsl */`
   float gBump = 0.0; float gRough = 0.8; float gMetal = 0.0; vec3 gEmis = vec3(0.0);
   {
-    vec2 uv = vFac.xy; float st = floor(vFac.z + 0.5); float seed = vFac.w;
+    vec2 uv = vFac.xy; float st = floor(vFac.z + 0.5);
+    // the seed is constant per face, but interpolation wobbles its last bits and the hashes below amplify that into
+    // per-pixel speckle: snap it to 1/256
+    float seed = floor(vFac.w * 256.0 + 0.5) / 256.0;
     vec3 c = diffuseColor.rgb;
+    // facade frame for the interior-mapped windows: walls are vertical and GB.box lays u out so that the outward
+    // normal is dP/du x dP/dv, hence dP/du = up x N (no screen derivatives: those are noisy at world coordinates of 2 km)
+    vec3 fN = normalize(vNormal * mat3(viewMatrix));
+    vec3 fTu = normalize(cross(vec3(0.0, 1.0, 0.0), fN) + vec3(1e-6, 0.0, 0.0)), fTv = cross(fN, fTu);
+    vec3 fV = normalize(vW - cameraPosition);
+    vec3 roomD = vec3(dot(fV, fTu), dot(fV, fTv), -dot(fV, fN));
+    float glassT = 1.0 - (0.04 + 0.96 * pow(1.0 - clamp(roomD.z, 0.0, 1.0), 5.0));
+    float intK = step(0.5, uIntQ) * (1.0 - smoothstep(0.05, 0.2, fpx));
     float fd = 1.0 - smoothstep(0.03, 0.12, fpx);   // fine detail fade
     float md = 1.0 - smoothstep(0.2, 0.8, fpx);     // medium detail fade
     float n1 = vn2(uv * 1.7 + seed * 13.0), n2 = vn2(uv * 7.0 + seed * 7.0);
@@ -2054,9 +2117,15 @@ const ARCH_FRAG = /* glsl */`
       vec3 glass = mix(vec3(0.06, 0.08, 0.1), vec3(0.25, 0.3, 0.36), smoothstep(0.3, 0.8, cf.y));
       vec3 warm = vec3(1.0, 0.72, 0.42) * (0.6 + 0.4 * h12(ci + 7.0));
       c = mix(wall, glass, win);
-      gEmis = warm * win * lit * 0.9 * md;
       // curtain: half-drawn
-      if (win > 0.5 && h12(ci + 2.0) > 0.6) c = mix(c, vec3(0.7, 0.65, 0.55), step(cf.x, 0.5)) ;
+      float curt = win * step(0.6, h12(ci + 2.0)) * step(cf.x, 0.5);
+      c = mix(c, vec3(0.7, 0.65, 0.55), curt);
+      vec3 winE = warm * lit * 0.9;
+      if (intK > 0.0 && win > 0.5) {
+        vec3 rr = roomRad(vec3(cf.x * ww, cf.y * fh, 0.0), roomD, vec3(ww, fh, ww * 1.6), floor(h12(ci + seed * 5.7) * 97.0), lit, 0.0, uIntQ, uTime);
+        winE = mix(winE, rr * glassT, intK);
+      }
+      gEmis = mix(winE, warm * lit * 0.3, curt) * win * md;
       if (st > 4.5 && st < 5.5) { float bal = step(0.0, cf.y) * step(cf.y, 0.1); c = mix(c, vec3(0.85, 0.85, 0.82), bal); gBump += 0.08 * bal; }
       gBump += -0.05 * win;
       gRough = mix(0.85, 0.15, win); gMetal = 0.0;
@@ -2098,7 +2167,12 @@ const ARCH_FRAG = /* glsl */`
       float person = step(0.55, pId) * step(abs(px - 0.5), 0.05) * step(0.2, ff) * step(ff, 0.68) + step(0.55, pId) * step(length(vec2((px - 0.5) * 4.7, (ff - 0.72) * 3.6)), 0.12);
       vec3 interior = mix(inside, vec3(0.08, 0.07, 0.06), clamp(person, 0.0, 1.0) * fd);
       c = mix(refl, vec3(0.32, 0.33, 0.35), clamp(mull + spand, 0.0, 1.0));
-      gEmis = interior * litF * (1.0 - clamp(mull + spand, 0.0, 1.0)) * 0.55 * md;
+      vec3 offE = interior * litF * 0.55;
+      if (intK > 0.0) {
+        vec3 rr = roomRad(vec3(fract(uv.x / 6.0) * 6.0, max(ff - 0.18, 0.0) * 3.6, 0.0), roomD, vec3(6.0, 2.95, 9.0), floor(h12(vec2(floor(uv.x / 6.0), fi + seed * 3.0)) * 97.0), litF, 1.0, uIntQ, uTime);
+        offE = mix(offE, rr * glassT * 0.8, intK);
+      }
+      gEmis = offE * (1.0 - clamp(mull + spand, 0.0, 1.0)) * md;
       gRough = mix(0.08, 0.5, clamp(mull + spand, 0.0, 1.0)); gMetal = 0.6 * (1.0 - spand);
     }
     else if (st < 6.5) { // roof tiles (kawara / terracotta): v runs down the slope
@@ -2235,9 +2309,10 @@ const ARCH_FRAG = /* glsl */`
 `;
 const ARCH_MAT = regMat(withCSM(patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 }), {
   key: 'arch',
+  uniforms: { uIntQ: U.uIntQ },
   vHead: 'attribute vec4 aFac; varying vec4 vFac;',
   vBegin: 'vFac = aFac;',
-  fHead: 'varying vec4 vFac;',
+  fHead: 'varying vec4 vFac; uniform float uIntQ;\n' + ROOM_GLSL,
   fColor: ARCH_FRAG,
   fRough: 'roughnessFactor = gRough;',
   fNormal: 'normal = bumpN(normal, -vViewPosition, gBump);',
@@ -3315,6 +3390,372 @@ function pagoda(b, x, y, z, yaw) {
   b.ell(0, yy + 9.4, 0, 0.35, 0.5, 0.35, 8, 5);
   b.pop();
 }
+// ================================================================ JAPAN: a real lit room behind one balcony door
+// A four-storey apartment block in the Tokyo town. On the third floor one balcony door is open onto a real room:
+// desk, glowing monitor, lamp, bed, a cat, and a girl typing in headphones. Everything here is posed from t alone.
+// The girl is a placeholder built from primitives; ?girl=<url.glb> swaps in a rigged glTF (see APT.loadGirl).
+const ROOM_U = {
+  uLamp: { value: new THREE.Vector3() }, uMon: { value: new THREE.Vector3() }, uMonN: { value: new THREE.Vector3() },
+  uFairy: { value: new THREE.Vector3() }, uWinN: { value: new THREE.Vector3() }, uChars: { value: 0 },
+};
+const ROOM_MAT = new THREE.ShaderMaterial({
+  vertexColors: true, fog: true,
+  uniforms: Object.assign(THREE.UniformsUtils.merge([THREE.UniformsLib.fog]), { uTime: U.uTime }, ROOM_U),
+  vertexShader: /* glsl */`
+    #include <common>
+    #include <fog_pars_vertex>
+    #include <logdepthbuf_pars_vertex>
+    attribute vec4 aFac; varying vec3 vN; varying vec3 vP; varying vec3 vC; varying vec4 vF;
+    void main(){
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      vN = normalize(normalMatrix * normal); vP = mvPosition.xyz; vC = color; vF = aFac;
+      gl_Position = projectionMatrix * mvPosition;
+      #include <logdepthbuf_vertex>
+      #include <fog_vertex>
+    }`,
+  fragmentShader: /* glsl */`
+    #include <common>
+    #include <fog_pars_fragment>
+    #include <logdepthbuf_pars_fragment>
+    uniform float uTime; uniform float uChars; uniform vec3 uLamp; uniform vec3 uMon; uniform vec3 uMonN; uniform vec3 uFairy; uniform vec3 uWinN;
+    varying vec3 vN; varying vec3 vP; varying vec3 vC; varying vec4 vF;
+    ${GLSL_NOISE}
+    // a dark-theme code editor; uChars characters have been typed so far (40 per line, scrolling)
+    vec3 screen(vec2 uv){
+      vec3 c = vec3(0.045, 0.05, 0.08);
+      if (uv.y > 0.92) return vec3(0.1, 0.105, 0.15) + vec3(0.25, 0.2, 0.35) * step(0.03, uv.x) * step(uv.x, 0.2) * step(0.94, uv.y) * step(uv.y, 0.985);
+      if (uv.x < 0.13) { float r = floor((0.92 - uv.y) * 22.0); float f = fract((0.92 - uv.y) * 22.0);
+        float it = step(0.3, f) * step(f, 0.7) * step(0.02, uv.x) * step(uv.x, 0.03 + 0.08 * h12(vec2(r, 1.0)));
+        return vec3(0.07, 0.075, 0.11) + it * vec3(0.32, 0.34, 0.4) + step(abs(r - 4.0), 0.5) * vec3(0.06, 0.07, 0.14); }
+      const float NL = 17.0, COLS = 46.0, CPL = 40.0;
+      float lf = (0.92 - uv.y) / 0.9 * NL; float row = floor(lf), ly = fract(lf);
+      float cur = floor(uChars / CPL), colC = mod(uChars, CPL);
+      float ln = max(0.0, cur - (NL - 1.0)) + row;
+      float x = (uv.x - 0.17) / 0.81 * COLS; float cx = floor(x), fx = fract(x);
+      float len = floor(5.0 + 30.0 * h12(vec2(ln, 3.7))); if (h12(vec2(ln, 5.5)) < 0.13) len = 0.0;
+      float ind = floor(h12(vec2(ln, 9.1)) * 3.0) * 2.0; if (h12(vec2(ln - 1.0, 9.1)) < 0.2) ind = 0.0;
+      float shown = ln < cur ? len : (ln == cur ? min(len, colC) : 0.0);
+      float ch = step(ind, cx) * step(cx, ind + shown - 1.0) * step(0.2, h12(vec2(cx * 0.37, ln)));
+      float gl = ch * step(0.12, fx) * step(fx, 0.88) * step(0.28, ly) * step(ly, 0.72) * step(0.35, h12(vec2(cx, ln + 0.5) + floor(fx * 3.0)));
+      float tk = h12(vec2(floor((cx - ind) / 5.0), ln));
+      vec3 tok = tk < 0.3 ? vec3(0.78, 0.55, 0.95) : tk < 0.55 ? vec3(0.5, 0.78, 1.0) : tk < 0.75 ? vec3(0.95, 0.78, 0.45) : tk < 0.88 ? vec3(0.55, 0.9, 0.6) : vec3(0.85, 0.86, 0.9);
+      c += gl * tok * 0.9;
+      // line-number gutter and the current-line highlight
+      float gx = (uv.x - 0.135) / 0.03;
+      c += step(0.0, gx) * step(gx, 1.0) * step(0.3, ly) * step(ly, 0.7) * step(0.3, h12(vec2(floor(gx * 2.0), ln))) * vec3(0.18, 0.19, 0.24);
+      float here = step(abs(ln - cur), 0.1);
+      c += here * vec3(0.03, 0.035, 0.06);
+      float cpos = ind + min(len, colC);
+      c = mix(c, vec3(0.85, 0.9, 1.0), here * step(abs(cx - cpos), 0.4) * step(0.2, ly) * step(ly, 0.8) * step(0.5, fract(uTime * 1.6)));
+      return c;
+    }
+    void main(){
+      #include <logdepthbuf_fragment>
+      vec3 N = normalize(vN); float k = floor(vF.z + 0.5); vec2 uv = vF.xy; vec3 alb = vC;
+      if (k > 0.5 && k < 1.5) { // monitor screen
+        gl_FragColor = vec4(screen(uv) * 2.2, 1.0);
+      } else {
+        float em = 0.0;
+        if (k > 1.5 && k < 2.5) em = 5.0; // lamp bulb
+        else if (k > 2.5 && k < 3.5) em = 5.0 * (0.75 + 0.25 * sin(uTime * 2.1 + vF.w * 4.0)); // fairy light
+        else if (k > 3.5 && k < 4.5) { // floorboards
+          float pl = floor(uv.x / 0.18); float jt = 1.0 - smoothstep(0.0, 0.012, min(fract(uv.x / 0.18), 1.0 - fract(uv.x / 0.18)) * 0.18);
+          float e = 1.0 - smoothstep(0.0, 0.015, abs(fract(uv.y / 1.2 + h12(vec2(pl, 2.0))) - 0.5) * 1.2 - 0.585);
+          alb *= (0.85 + 0.25 * h12(vec2(pl, 1.0))) * (0.92 + 0.12 * vn2(vec2(uv.x * 30.0, uv.y * 2.0))) * (1.0 - 0.45 * max(jt, e));
+        } else if (k > 4.5 && k < 5.5) { // posters: a sunset over a mountain / a cat sketch
+          vec2 p = uv - vec2(0.5, 0.45); float sun = 1.0 - smoothstep(0.17, 0.18, length(p - vec2(0.0, 0.08)));
+          float mtn = step(uv.y, 0.35 - abs(uv.x - 0.55) * 0.9);
+          vec3 sky = mix(vec3(0.98, 0.6, 0.45), vec3(0.45, 0.35, 0.7), uv.y);
+          alb = vF.w > 0.5 ? mix(vec3(0.95, 0.93, 0.88), vec3(0.15), step(abs(length(p * vec2(1.0, 1.3)) - 0.22), 0.015) + step(abs(length(p - vec2(0.0, 0.22)) - 0.12), 0.012))
+                           : mix(mix(sky, vec3(1.0, 0.85, 0.5), sun), vec3(0.2, 0.18, 0.3), mtn);
+          float fr = step(0.47, max(abs(uv.x - 0.5), abs(uv.y - 0.5))); alb = mix(alb, vec3(0.12), fr);
+        } else if (k > 5.5 && k < 6.5) { // checked duvet / rug
+          vec2 q = floor(uv / 0.16); alb *= 0.82 + 0.22 * mod(q.x + q.y, 2.0);
+        } else if (k > 6.5 && k < 7.5) { // keyboard with a soft backlight
+          vec2 q = fract(uv / 0.019); float key = step(0.15, q.x) * step(q.x, 0.85) * step(0.15, q.y) * step(q.y, 0.85);
+          alb = mix(vec3(0.05), vec3(0.85, 0.83, 0.86), key); em = 0.35 * (1.0 - key);
+        }
+        vec3 P = vP;
+        vec3 Ll = uLamp - P; float dl = length(Ll); Ll /= dl;
+        float lamp = max(dot(N, Ll), 0.0) * 2.2 / (1.0 + dl * dl * 1.6) + 0.06 / (1.0 + dl * dl * 0.3);
+        vec3 Lm = uMon - P; float dm = length(Lm); Lm /= dm;
+        float mon = max(dot(N, Lm) * 0.8 + 0.2, 0.0) * smoothstep(-0.1, 0.4, dot(-Lm, uMonN)) * 1.1 / (1.0 + dm * dm * 4.0);
+        vec3 Lf = uFairy - P; float df = length(Lf); Lf /= df;
+        float fairy = max(dot(N, Lf) * 0.7 + 0.3, 0.0) * 0.35 / (1.0 + df * df * 0.6);
+        float sky = 0.05 + 0.1 * max(dot(N, uWinN), 0.0);
+        vec3 light = vec3(1.0, 0.68, 0.38) * lamp + vec3(0.45, 0.62, 1.0) * mon + vec3(1.0, 0.72, 0.4) * fairy + vec3(0.62, 0.56, 0.62) * sky;
+        gl_FragColor = vec4(alb * (light + em), 1.0);
+      }
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`,
+});
+// rectangle p0, p0+ex, p0+ex+ey, p0+ey facing cross(ex, ey); uv 0..1, or metres when m is set
+function rect(b, p0, ex, ey, m = false) {
+  const n = new THREE.Vector3(...ex).cross(new THREE.Vector3(...ey)).normalize();
+  const a = p0, bb = [p0[0] + ex[0], p0[1] + ex[1], p0[2] + ex[2]], c = [bb[0] + ey[0], bb[1] + ey[1], bb[2] + ey[2]], d = [p0[0] + ey[0], p0[1] + ey[1], p0[2] + ey[2]];
+  const lx = m ? Math.hypot(...ex) : 1, ly = m ? Math.hypot(...ey) : 1;
+  b.quad(a, bb, c, d, [n.x, n.y, n.z], [0, 0], [lx, 0], [lx, ly], [0, ly]);
+}
+const APT = {
+  // facade grid (style 1): 2.8 m cells, 3.1 m floors; the room spans cells 3-4 of the third floor
+  W: 22.4, D: 11, H: 12.4, CW: 2.8, FH: 3.1, RD: 4.2, WALL: 0.25,
+  room: null, girl: null, cat: null, glb: null, base: null,
+  SEAT: [1.0, 0.45, -1.27], GIRL_YAW: Math.PI - 0.4363, MON_A: 0.4363,
+};
+// exterior shell into the wedge's ARCH builder (wedge-local x, z; gy = ground at the facade); facade faces +z
+function apartment(b, wi, cx, gy, fz) {
+  const { W, D, H, CW, FH, RD, WALL } = APT;
+  const x0 = -W / 2, rx0 = x0 + 3 * CW, rx1 = x0 + 5 * CW, fy = 2 * FH, cy = -0.4 + 3 * FH, ht = fy + 0.82 * FH, back = RD + WALL;
+  const hx0 = rx0 + 0.22 * CW, hx1 = rx1 - 0.22 * CW;
+  b.push(b.T(cx, gy, fz, 0));
+  const col = [0.88, 0.86, 0.82];
+  b.set({ col: [0.55, 0.54, 0.52], style: 17, seed: 2 }); b.box(0, -4, -D / 2, W, 3.7, D, { topStyle: 17 }); // foundation
+  b.set({ col, style: 1, seed: 11 });
+  b.box(0, -0.4, -(D + back) / 2, W, H + 0.4, D - back, { topStyle: 17 });                        // back half
+  b.box((x0 + rx0) / 2, -0.4, -back / 2, rx0 - x0, H + 0.4, back, { topStyle: 17 });             // left of the room
+  b.box((rx1 + W / 2) / 2, -0.4, -back / 2, W / 2 - rx1, H + 0.4, back, { topStyle: 17 });       // right of the room
+  b.box((rx0 + rx1) / 2, -0.4, -back / 2, rx1 - rx0, fy + 0.4, back, { topStyle: 17 });          // below the room
+  { const n0 = b.F.length; b.box((rx0 + rx1) / 2, cy, -back / 2, rx1 - rx0, H - cy, back, { topStyle: 17 }); // above the room
+    for (let i = n0 + 1; i < b.F.length; i += 4) b.F[i] += cy + 0.4; } // continue the facade grid (v from the base at -0.4)
+  b.box((rx0 + hx0) / 2, fy, -WALL / 2, hx0 - rx0, cy - fy, WALL, { top: false });               // jambs and lintel
+  b.box((hx1 + rx1) / 2, fy, -WALL / 2, rx1 - hx1, cy - fy, WALL, { top: false });
+  b.box((hx0 + hx1) / 2, ht, -WALL / 2, hx1 - hx0, cy - ht, WALL, { top: false, bottom: true });
+  // ground floor: concrete base with an entrance and post boxes
+  b.set({ col: [0.66, 0.65, 0.62], style: 17, seed: 4 }); b.box(0, -0.4, -D / 2, W + 0.12, 3.35, D + 0.12, { topStyle: 17 });
+  b.set({ col: [0.08, 0.09, 0.1], style: 18 }); b.box(6.5, 0, 0.02, 2.2, 2.3, 0.1, { top: false });
+  b.set({ col: [0.9, 0.9, 0.92], style: 0 }); b.box(6.5, 2.4, 0.4, 2.8, 0.12, 0.9); b.box(9.4, 0.9, 0.08, 1.2, 0.9, 0.16);
+  // roof parapet, water tank, AC units
+  b.set({ col, style: 0 }); b.box(0, H, -D / 2 + 0.06, W, 0.9, 0.12, { top: true }); b.box(0, H, 0, W, 0.9, 0.12); b.box(-W / 2 + 0.06, H, -D / 2, 0.12, 0.9, D); b.box(W / 2 - 0.06, H, -D / 2, 0.12, 0.9, D);
+  b.set({ col: [0.75, 0.76, 0.78], style: 16 }); b.cyl(-6, H, -6, 1.1, 1.1, 2.2, 10); b.set({ col: [0.92, 0.92, 0.9], style: 0 }); for (let i = 0; i < 4; i++) b.box(2 + i * 1.3, H, -8.5, 0.9, 0.65, 0.35);
+  // the balcony: slab, rail, AC unit, potted plant
+  const bx = (rx0 + rx1) / 2, bw = rx1 - rx0 - 0.2, bd = 1.1;
+  b.set({ col: [0.75, 0.74, 0.7], style: 17 }); b.box(bx, fy - 0.16, bd / 2, bw, 0.16, bd, { topStyle: 17, bottom: true });
+  b.set({ col: [0.28, 0.3, 0.32], style: 16 });
+  b.box(bx, fy + 1.0, bd - 0.03, bw, 0.05, 0.05); b.box(bx, fy + 0.12, bd - 0.03, bw, 0.03, 0.03);
+  for (const sx of [-1, 1]) { b.box(bx + sx * (bw / 2 - 0.03), fy + 1.0, bd / 2, 0.05, 0.05, bd); b.box(bx + sx * (bw / 2 - 0.03), fy, bd - 0.03, 0.05, 1.0, 0.05); }
+  for (let x = bx - bw / 2 + 0.7; x < bx + bw / 2 - 0.3; x += 0.7) b.box(x, fy, bd - 0.03, 0.025, 1.0, 0.025);
+  b.set({ col: [0.92, 0.92, 0.9], style: 0 }); b.box(hx1 + 0.05, fy, 0.45, 0.78, 0.55, 0.3); b.set({ col: [0.35, 0.35, 0.36] }); b.cyl(hx1 + 0.05, fy + 0.27, 0.6, 0.18, 0.18, 0.02, 10);
+  b.set({ col: [0.62, 0.36, 0.22], style: 0 }); b.cyl(rx0 + 0.45, fy, 0.6, 0.16, 0.2, 0.3, 8); b.set({ col: [0.24, 0.42, 0.18] }); b.ell(rx0 + 0.45, fy + 0.5, 0.6, 0.28, 0.3, 0.28, 7, 4);
+  // a little hanging teru teru bozu, asking for fine weather
+  b.set({ col: [0.97, 0.97, 0.95], style: 0 }); b.ell(hx0 + 0.4, ht - 0.35, 0.15, 0.07, 0.07, 0.07, 6, 4); b.cyl(hx0 + 0.4, ht - 0.52, 0.15, 0.1, 0.05, 0.14, 6); b.set({ col: [0.3, 0.3, 0.3] }); b.box(hx0 + 0.4, ht - 0.28, 0.15, 0.005, 0.28, 0.005);
+  b.pop();
+  // the room itself: its own meshes, origin at the inner front-left floor corner
+  const grp = new THREE.Group(); grp.position.set(cx + rx0, gy + fy, fz - WALL); wedges[wi].add(grp);
+  APT.base = grp; APT.wi = wi;
+  buildRoom(grp, rx1 - rx0, RD, cy - fy);
+}
+function buildRoom(grp, RW, RD, RH) {
+  const r = new GB(); const k = (kind, col, seed = 0) => r.set({ style: kind, col, seed });
+  // shell
+  k(4, [0.56, 0.4, 0.27]); rect(r, [0, 0.005, 0], [RW, 0, 0], [0, 0, -RD], true);
+  k(0, [0.84, 0.8, 0.74]); rect(r, [0, 0, -RD + 0.005], [RW, 0, 0], [0, RH, 0]);
+  k(0, [0.6, 0.68, 0.62]); rect(r, [0.005, 0, 0], [0, 0, -RD], [0, RH, 0]);
+  k(0, [0.84, 0.8, 0.74]); rect(r, [RW - 0.005, 0, -RD], [0, 0, RD], [0, RH, 0]);
+  k(0, [0.9, 0.88, 0.85]); rect(r, [0, RH - 0.005, -RD], [RW, 0, 0], [0, 0, RD]);
+  k(0, [0.84, 0.8, 0.74]); rect(r, [RW, 0, -0.005], [-RW, 0, 0], [0, RH, 0]);
+  k(0, [0.95, 0.94, 0.9]); r.box(RW / 2, RH - 0.06, -RD / 2, 0.5, 0.05, 0.5); // ceiling light (off)
+  k(0, [0.92, 0.9, 0.86]); r.box(RW / 2, 0, -RD + 0.02, RW - 0.02, 0.08, 0.03); r.box(0.02, 0, -RD / 2, 0.03, 0.08, RD - 0.02); // skirting
+  // curtains bunched at the sides of the door
+  k(0, [0.93, 0.88, 0.78]); for (const [xa, xb] of [[0.05, 0.6], [RW - 0.6, RW - 0.05]]) for (let i = 0; i < 4; i++) r.box(xa + (xb - xa) * (i + 0.5) / 4, 0.02, -0.12 - (i % 2) * 0.05, (xb - xa) / 4 + 0.02, RH - 0.15, 0.05);
+  k(0, [0.5, 0.5, 0.52]); r.box(RW / 2, RH - 0.12, -0.12, RW - 0.1, 0.03, 0.03);
+  // rug
+  k(6, [0.78, 0.62, 0.66]); r.box(1.5, 0.006, -1.9, 1.9, 0.012, 1.5);
+  // desk against the left wall
+  const dz = -1.75, dl = 1.9;
+  k(0, [0.86, 0.82, 0.74]); r.box(0.37, 0.71, dz, 0.74, 0.035, dl);
+  k(0, [0.92, 0.92, 0.9]); for (const z of [dz - dl / 2 + 0.05, dz + dl / 2 - 0.05]) r.box(0.37, 0, z, 0.7, 0.71, 0.03);
+  r.box(0.37, 0.45, dz - dl / 2 + 0.27, 0.66, 0.26, 0.42); // drawers
+  // monitor, angled toward the room
+  const a = APT.MON_A, mc = [0.24, 1.07, -1.62];
+  r.push(r.T(mc[0], 0, mc[2], -a));
+  k(0, [0.12, 0.12, 0.13]); r.box(0.02, 0.745, 0, 0.2, 0.015, 0.24); r.box(-0.03, 0.75, 0, 0.04, 0.2, 0.05);
+  k(0, [0.04, 0.04, 0.05]); r.box(0, 0.85, 0, 0.03, 0.39, 0.66);
+  k(1, [1, 1, 1]); rect(r, [0.0155, 0.865, 0.315], [0, 0, -0.63], [0, 0.36, 0]);
+  // keyboard and mouse
+  k(0, [0.12, 0.12, 0.14]); r.box(0.34, 0.745, 0, 0.15, 0.018, 0.44);
+  k(7, [1, 1, 1]); rect(r, [0.27, 0.7635, 0.21], [0.14, 0, 0], [0, 0, -0.42], true);
+  k(0, [0.9, 0.88, 0.92]); r.ell(0.36, 0.755, -0.32, 0.055, 0.018, 0.035, 8, 3);
+  r.pop();
+  // lamp
+  const lp = [0.14, 0.745, -1.0];
+  k(0, [0.95, 0.75, 0.8]); r.cyl(lp[0], lp[1], lp[2], 0.08, 0.08, 0.02, 10); r.limb([lp[0], lp[1], lp[2]], [lp[0] + 0.05, lp[1] + 0.32, lp[2] + 0.05], 0.012, 0.012, 5); r.limb([lp[0] + 0.05, lp[1] + 0.32, lp[2] + 0.05], [lp[0] + 0.2, lp[1] + 0.4, lp[2] + 0.12], 0.012, 0.012, 5);
+  r.push(r.T(lp[0] + 0.22, lp[1] + 0.33, lp[2] + 0.13, 0, 1, 1, 1, 0, 0.5)); r.lathe([[0.03, 0.11], [0.06, 0.06], [0.1, 0.0], [0.095, -0.005], [0.055, 0.055], [0.0, 0.105]], 12); k(2, [1.0, 0.85, 0.6]); r.ell(0, 0.02, 0, 0.035, 0.035, 0.035, 8, 4); r.pop();
+  APT.LAMP = [lp[0] + 0.24, lp[1] + 0.3, lp[2] + 0.15];
+  // mug, plant, books
+  k(0, [0.98, 0.82, 0.3]); r.cyl(0.55, 0.745, -0.98, 0.04, 0.04, 0.1, 10); k(0, [0.25, 0.14, 0.08]); r.cyl(0.55, 0.84, -0.98, 0.034, 0.034, 0.006, 10);
+  k(0, [0.85, 0.85, 0.82]); r.cyl(0.18, 0.745, -2.4, 0.07, 0.06, 0.12, 8); k(0, [0.3, 0.5, 0.22]); for (let i = 0; i < 6; i++) { const t = i / 6 * 6.28; r.limb([0.18, 0.85, -2.4], [0.18 + Math.cos(t) * 0.1, 0.98 + (i % 2) * 0.06, -2.4 + Math.sin(t) * 0.1], 0.02, 0.005, 4); }
+  for (let i = 0; i < 4; i++) { k(0, [[0.7, 0.3, 0.3], [0.3, 0.45, 0.65], [0.9, 0.85, 0.7], [0.35, 0.55, 0.4]][i]); r.box(0.12, 0.745 + i * 0.035, -2.62, 0.2, 0.033, 0.15 - i * 0.01); }
+  // office chair (soft pink)
+  const [sx, , sz] = APT.SEAT;
+  k(0, [0.2, 0.2, 0.22]); for (let i = 0; i < 5; i++) { const t = i / 5 * 6.28; r.limb([sx, 0.07, sz], [sx + Math.cos(t) * 0.3, 0.05, sz + Math.sin(t) * 0.3], 0.02, 0.02, 4); r.ell(sx + Math.cos(t) * 0.3, 0.03, sz + Math.sin(t) * 0.3, 0.03, 0.03, 0.03, 6, 3); }
+  r.cyl(sx, 0.07, sz, 0.03, 0.03, 0.32, 8);
+  r.push(r.T(sx, 0, sz, APT.GIRL_YAW));
+  k(0, [0.9, 0.6, 0.68]); r.box(0.02, 0.38, 0, 0.48, 0.07, 0.48); r.box(-0.36, 0.55, 0, 0.06, 0.32, 0.42); r.ell(-0.36, 0.87, 0, 0.035, 0.03, 0.21, 8, 4);
+  k(0, [0.2, 0.2, 0.22]); r.limb([-0.22, 0.42, 0], [-0.36, 0.58, 0], 0.025, 0.025, 4);
+  r.pop();
+  // bed along the back wall, with a checked duvet
+  k(0, [0.6, 0.45, 0.32]); r.box(4.45, 0, -3.62, 2.1, 0.32, 1.1);
+  k(0, [0.96, 0.95, 0.93]); r.box(4.45, 0.32, -3.62, 2.04, 0.12, 1.04);
+  k(6, [0.6, 0.7, 0.88]); r.box(4.3, 0.44, -3.6, 1.7, 0.08, 1.1); rect(r, [3.45, 0.13, -3.05], [1.7, 0, 0], [0, 0.39, 0], true);
+  k(0, [0.97, 0.96, 0.95]); r.ell(5.27, 0.5, -3.62, 0.18, 0.08, 0.36, 10, 4);
+  // bookshelf
+  k(0, [0.92, 0.9, 0.86]); r.box(0.75, 0, -4.02, 1.1, 1.85, 0.3);
+  const br = new RNG(5);
+  for (let s = 0; s < 4; s++) { let x = 0.27; while (x < 1.2) { const w = br.range(0.025, 0.06), h = br.range(0.22, 0.34); k(0, mixc(br.pick([[0.7, 0.25, 0.25], [0.25, 0.4, 0.65], [0.9, 0.82, 0.6], [0.3, 0.55, 0.4], [0.85, 0.6, 0.7], [0.2, 0.2, 0.22]]), [0.9, 0.9, 0.9], br.r() * 0.2)); r.box(x + w / 2, 0.05 + s * 0.45, -3.87, w, h, 0.02 + 0.2); x += w + 0.004; } }
+  k(0, [0.98, 0.98, 0.98]); r.box(0.75, 1.85, -4.02, 0.16, 0.1, 0.12); r.ell(0.75, 1.99, -4.02, 0.07, 0.07, 0.06, 8, 4); // a little maneki-neko on top
+  // posters and fairy lights above the bed
+  k(5, [1, 1, 1], 0); rect(r, [3.7, 1.15, -RD + 0.01], [0.6, 0, 0], [0, 0.8, 0]);
+  k(5, [1, 1, 1], 1); rect(r, [4.55, 1.25, -RD + 0.01], [0.45, 0, 0], [0, 0.6, 0]);
+  k(0, [0.15, 0.15, 0.15]);
+  const fl = (u) => [lerp(2.3, 5.5, u), 2.42 - 0.18 * Math.sin(Math.PI * ((u * 3) % 1)), -RD + 0.04];
+  for (let i = 0; i < 30; i++) r.limb(fl(i / 30), fl((i + 1) / 30), 0.003, 0.003, 3);
+  for (let i = 0; i <= 21; i++) { k(3, [1.0, 0.78, 0.45], i); const p = fl(i / 21); r.ell(p[0], p[1] - 0.02, p[2] + 0.01, 0.014, 0.02, 0.014, 6, 3); }
+  APT.FAIRY = [3.9, 2.2, -RD + 0.3];
+  const room = new THREE.Mesh(r.geo(), ROOM_MAT); grp.add(room); APT.room = room;
+  APT.MON_C = new THREE.Vector3(mc[0] + Math.cos(a) * 0.03, 1.045, mc[2] + Math.sin(a) * 0.03);
+  APT.MON_N = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+  buildCat(grp); buildGirl(grp);
+}
+function buildCat(grp) {
+  const r = new GB(); r.set({ style: 0, col: [0.88, 0.55, 0.25] });
+  r.ell(0, 0.1, 0, 0.2, 0.1, 0.14, 10, 5); r.ell(0.16, 0.12, 0.08, 0.08, 0.07, 0.075, 8, 4);
+  for (const s of [-1, 1]) { r.push(r.T(0.17, 0.19, 0.08 + s * 0.045, 0, 1, 1, 1, 0, 0)); r.lathe([[0.025, 0], [0, 0.05]], 4); r.pop(); }
+  r.set({ col: [0.98, 0.95, 0.9] }); r.ell(0.21, 0.1, 0.1, 0.035, 0.03, 0.035, 6, 3);
+  const body = new THREE.Mesh(r.geo(), ROOM_MAT);
+  const t = new GB(); t.set({ style: 0, col: [0.88, 0.55, 0.25] }); t.limb([0, 0, 0], [0.0, 0.0, 0.18], 0.025, 0.018, 5); t.limb([0, 0, 0.18], [0.1, 0.0, 0.25], 0.018, 0.014, 5);
+  const tail = new THREE.Mesh(t.geo(), ROOM_MAT); tail.position.set(-0.17, 0.06, 0.05);
+  const cat = new THREE.Group(); cat.add(body, tail); cat.position.set(4.0, 0.48, -3.55); cat.rotation.y = 0.5; grp.add(cat);
+  APT.cat = { cat, body, tail };
+}
+// ---- the placeholder girl: seated, facing +x in her own frame, right hand on +z; origin on the seat
+function buildGirl(grp) {
+  const SK = [0.93, 0.75, 0.64], HOOD = [0.68, 0.6, 0.84], PANTS = [0.42, 0.44, 0.52], HAIR = [0.13, 0.08, 0.06], PHONES = [0.97, 0.8, 0.85];
+  const root = new THREE.Group(); root.position.set(...APT.SEAT); root.rotation.y = APT.GIRL_YAW; grp.add(root);
+  const mesh = (fn) => { const g = new GB(); g.set({ style: 0 }); fn(g); return new THREE.Mesh(g.geo(), ROOM_MAT); };
+  // legs and hips stay put
+  root.add(mesh(g => {
+    g.set({ col: PANTS }); g.ell(0.0, 0.08, 0, 0.15, 0.09, 0.17, 10, 5);
+    for (const s of [-1, 1]) { g.limb([0.0, 0.08, s * 0.09], [0.42, 0.1, s * 0.11], 0.075, 0.062, 7); g.ell(0.42, 0.1, s * 0.11, 0.062, 0.062, 0.062, 7, 4); g.limb([0.42, 0.1, s * 0.11], [0.46, -0.33, s * 0.12], 0.058, 0.045, 7);
+      g.set({ col: [0.97, 0.97, 0.97] }); g.ell(0.5, -0.4, s * 0.12, 0.1, 0.04, 0.05, 8, 4); g.set({ col: PANTS }); }
+  }));
+  const torso = new THREE.Group(); torso.position.set(0, 0.1, 0); root.add(torso);
+  torso.add(mesh(g => {
+    g.set({ col: HOOD }); g.ell(0.02, 0.24, 0, 0.13, 0.27, 0.18, 12, 6); g.ell(-0.06, 0.48, 0, 0.08, 0.06, 0.13, 8, 4);
+    g.set({ col: [0.55, 0.48, 0.7] }); g.ell(0.1, 0.05, 0, 0.08, 0.05, 0.13, 8, 4); // front pocket
+    g.set({ col: SK }); g.limb([0.03, 0.46, 0], [0.04, 0.56, 0], 0.045, 0.042, 7);
+    g.set({ col: [0.95, 0.95, 0.95] }); for (const s of [-1, 1]) g.limb([0.12, 0.42, s * 0.05], [0.14, 0.3, s * 0.06], 0.006, 0.006, 3); // hoodie strings
+  }));
+  const head = new THREE.Group(); head.position.set(0.04, 0.56, 0); torso.add(head);
+  head.add(mesh(g => {
+    g.set({ col: SK }); g.ell(0.02, 0.11, 0, 0.09, 0.112, 0.082, 12, 7); g.ell(0.1, 0.1, 0, 0.02, 0.025, 0.018, 6, 3);
+    g.set({ col: HAIR }); g.ell(-0.005, 0.13, 0, 0.1, 0.115, 0.093, 12, 7); g.ell(0.065, 0.18, 0, 0.05, 0.04, 0.085, 8, 4);
+    g.limb([-0.09, 0.17, 0], [-0.16, 0.03, 0], 0.04, 0.018, 7); g.set({ col: [0.95, 0.4, 0.5] }); g.cyl(-0.095, 0.14, 0, 0.03, 0.03, 0.02, 8);
+    g.set({ col: [0.08, 0.06, 0.06] }); for (const s of [-1, 1]) g.ell(0.093, 0.11, s * 0.033, 0.006, 0.012, 0.01, 6, 3);
+    g.set({ col: PHONES }); for (const s of [-1, 1]) g.ell(0.0, 0.1, s * 0.095, 0.045, 0.055, 0.025, 10, 4);
+    for (let i = 0; i < 8; i++) { const a0 = i / 8 * Math.PI, a1 = (i + 1) / 8 * Math.PI; g.limb([0.0, 0.1 + Math.sin(a0) * 0.135, Math.cos(a0) * 0.1], [0.0, 0.1 + Math.sin(a1) * 0.135, Math.cos(a1) * 0.1], 0.014, 0.014, 4); }
+  }));
+  // arms: upper arm and forearm+hand along +y, posed by two-bone IK every frame
+  const UA = 0.26, FA = 0.25;
+  const arm = (n) => mesh(g => { g.set({ col: HOOD }); if (n === 0) { g.ell(0, 0, 0, 0.055, 0.055, 0.055, 8, 4); g.limb([0, 0, 0], [0, UA, 0], 0.052, 0.045, 7); } else { g.limb([0, 0, 0], [0, FA - 0.05, 0], 0.045, 0.042, 7); g.set({ col: SK }); g.ell(0, FA - 0.02, 0, 0.026, 0.04, 0.035, 8, 4); g.ell(0, FA + 0.035, 0.0, 0.022, 0.045, 0.04, 8, 4); } });
+  const arms = [-1, 1].map(s => { const up = arm(0), lo = arm(1); root.add(up, lo); return { s, up, lo }; });
+  APT.girl = { root, torso, head, arms, UA, FA, placeholder: [] };
+  APT.girl.placeholder = root.children.slice();
+}
+// typing rhythm: 7 s cycles, 4.8 s of typing at 6.5 characters per second, then a pause to glance out of the window
+const TYPE_P = 7, TYPE_ON = 4.8, TYPE_RATE = 6.5;
+function typedChars(t) { const c = Math.floor(t / TYPE_P), u = t - c * TYPE_P; return c * TYPE_ON * TYPE_RATE + Math.min(u, TYPE_ON) * TYPE_RATE; }
+const APT_V = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], APT_Y = new THREE.Vector3(0, 1, 0);
+function poseGirl(t) {
+  const G = APT.girl; if (!G) return;
+  const c = Math.floor(t / TYPE_P), u = t - c * TYPE_P;
+  // glance: 0 while typing, eased to 1 in the pause (alternate cycles look out of the window; others stretch the neck)
+  const g0 = smooth01((u - TYPE_ON - 0.1) / 0.5) * (1 - smooth01((u - TYPE_P + 0.6) / 0.5));
+  const look = (c % 2 === 0) ? g0 : g0 * 0.35;
+  const typing = u < TYPE_ON ? 1 : 0;
+  G.torso.rotation.set(0, look * 0.6, -0.06 + 0.05 * look);
+  G.head.rotation.set(0.04 * Math.sin(t * 0.9) * (1 - look), look * 1.25, -0.12 * (1 - look) + 0.1 * look + 0.012 * Math.sin(t * 7.3) * typing);
+  if (G.glb) return;
+  G.torso.updateMatrix(); G.root.updateMatrix();
+  for (const A of G.arms) {
+    // shoulder in the root frame (through the torso pose)
+    const S = APT_V[0].set(0.02, 0.44, A.s * 0.17).applyEuler(G.torso.rotation).add(G.torso.position);
+    const ph = A.s > 0 ? 0 : 1.7, f = A.s > 0 ? 5.3 : 4.6;
+    const tap = typing * Math.pow(Math.max(0, Math.sin(t * f * Math.PI + ph)), 4) * 0.018;
+    const slide = typing * 0.025 * Math.sin(t * 1.3 + ph * 2.0);
+    const T = APT_V[1].set(0.5 + 0.01 * Math.sin(t * 2.1 + ph), 0.345 + tap + (1 - typing) * 0.01, A.s * 0.1 + slide);
+    const d = APT_V[2].subVectors(T, S); let L = d.length(); const Lm = G.UA + G.FA - 0.002; if (L > Lm) { d.multiplyScalar(Lm / L); L = Lm; T.copy(S).add(d); }
+    d.normalize();
+    const p = (G.UA * G.UA - G.FA * G.FA + L * L) / (2 * L), h = Math.sqrt(Math.max(0, G.UA * G.UA - p * p));
+    const pole = APT_V[3].set(-0.2, -1, A.s * 0.7); pole.addScaledVector(d, -pole.dot(d)).normalize();
+    const E = APT_V[4].copy(S).addScaledVector(d, p).addScaledVector(pole, h);
+    A.up.position.copy(S); A.up.quaternion.setFromUnitVectors(APT_Y, APT_V[3].subVectors(E, S).normalize());
+    A.lo.position.copy(E); A.lo.quaternion.setFromUnitVectors(APT_Y, APT_V[3].subVectors(T, E).normalize());
+  }
+}
+function smooth01(x) { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }
+function poseApartment(t) {
+  if (!APT.base) return;
+  ROOM_U.uChars.value = APT.girl && APT.girl.glb ? t * 5.5 : typedChars(t);
+  poseGirl(t);
+  if (APT.glbMixer) APT.glbMixer.setTime(t % APT.glbDur);
+  const C = APT.cat; C.body.scale.set(1, 1 + 0.03 * Math.sin(t * 2.4), 1);
+  const fl = Math.max(0, Math.sin(t * 0.7)) ** 6; C.tail.rotation.y = 0.5 * Math.sin(t * 5.0) * fl;
+}
+
+// light positions into view space once the camera is posed
+const APT_M = new THREE.Matrix4(), APT_N3 = new THREE.Matrix3();
+PRE_RENDER.push(() => {
+  if (!APT.base) return;
+  APT_M.multiplyMatrices(camera.matrixWorldInverse, APT.base.matrixWorld); APT_N3.getNormalMatrix(APT_M);
+  ROOM_U.uLamp.value.set(...APT.LAMP).applyMatrix4(APT_M); ROOM_U.uFairy.value.set(...APT.FAIRY).applyMatrix4(APT_M);
+  ROOM_U.uMon.value.copy(APT.MON_C).applyMatrix4(APT_M); ROOM_U.uMonN.value.copy(APT.MON_N).applyMatrix3(APT_N3).normalize();
+  ROOM_U.uWinN.value.set(0, 0, 1).applyMatrix3(APT_N3).normalize();
+});
+// world-space camera stop in front of the balcony: {pos, look} at time t (o: optional overrides)
+APT.view = (t, o = {}) => {
+  const b = APT.base; const p = new THREE.Vector3(...(o.pos || [3.0, 1.55, 1.9])), l = new THREE.Vector3(...(o.look || [0.75, 0.95, -1.35]));
+  b.updateWorldMatrix(true, false);
+  return { pos: p.applyMatrix4(b.matrixWorld).toArray(), look: l.applyMatrix4(b.matrixWorld).toArray() };
+};
+// seat a rigged glTF in the chair, replacing the placeholder: origin on the floor below the seat, facing +z (glTF
+// forward), metres. The clip is the GLB's own /typ/i clip, or a separate AnimationClip JSON (clipUrl); it is posed
+// with mixer.setTime(t), so render mode stays deterministic. Default: Lord Kevin with the typing clip.
+APT.SITTER = { glb: 'assets/characters/lordkevin.glb', clip: 'assets/anims/typing.json', offset: [0.06, 0, 0] };
+APT.loadGirl = async (url, clipUrl) => {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const gltf = await new GLTFLoader().loadAsync(url);
+  let clip = gltf.animations.find(a => /typ/i.test(a.name));
+  if (!clip && clipUrl) clip = THREE.AnimationClip.parse(await (await fetch(clipUrl)).json());
+  clip = clip || gltf.animations[0];
+  const G = APT.girl; const s = gltf.scene;
+  const o = APT.SITTER.offset;
+  s.rotation.y = Math.PI / 2; s.position.set(o[0], -APT.SEAT[1] + o[1], o[2]); // +z forward -> the seat's +x (toward the desk)
+  s.traverse(m => { if (m.isMesh) { m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; litByRoom(m.material); } });
+  for (const m of G.placeholder) m.visible = false;
+  G.root.add(s); G.glb = s;
+  if (clip) { APT.glbMixer = new THREE.AnimationMixer(s); APT.glbMixer.clipAction(clip).play(); APT.glbDur = clip.duration || 1; }
+};
+// standard materials from a glTF: add the room's lamp, monitor and fairy-light glow
+function litByRoom(mats) {
+  for (const m of [].concat(mats)) {
+    if (!m || !m.isMeshStandardMaterial) continue;
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, ROOM_U);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLamp; uniform vec3 uMon; uniform vec3 uMonN; uniform vec3 uFairy;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { vec3 P = -vViewPosition; vec3 Ll = uLamp - P; float dl = length(Ll); vec3 Lm = uMon - P; float dm = length(Lm); vec3 Lf = uFairy - P; float df = length(Lf);
+          float lamp = max(dot(normal, Ll / dl), 0.0) * 2.2 / (1.0 + dl * dl * 1.6);
+          float mon = max(dot(normal, Lm / dm) * 0.8 + 0.2, 0.0) * smoothstep(-0.1, 0.4, dot(-Lm / dm, uMonN)) * 1.1 / (1.0 + dm * dm * 4.0);
+          float fairy = max(dot(normal, Lf / df) * 0.7 + 0.3, 0.0) * 0.35 / (1.0 + df * df * 0.6);
+          totalEmissiveRadiance += diffuseColor.rgb * (vec3(1.0, 0.68, 0.38) * lamp + vec3(0.45, 0.62, 1.0) * mon + vec3(1.0, 0.72, 0.4) * fairy + vec3(0.62, 0.56, 0.62) * 0.08); }`)
+        .replace('#include <lights_fragment_begin>', '').replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', ''); // indoors: no sun, sky or environment
+    };
+    m.customProgramCacheKey = () => 'roomlit';
+  }
+}
+
 function buildJapan() {
   const wi = 0, c = C[0], b = ARCH[0];
   const hw = x => x * TAN_HALF;
@@ -3362,6 +3803,8 @@ function buildJapan() {
     const x0 = lanesX[xi] + 4, x1 = lanesX[xi + 1] - 4, z0 = lanesZ[zi] + 4, z1 = lanesZ[zi + 1] - 4;
     if (!inWedge(x1, z1, 25)) continue;
     const special = rng.r();
+    const aptBlock = xi === 2 && zi === 1; // the apartment block with the lit room (north half of the block)
+    if (aptBlock) { const x = (x0 + x1) / 2, fz = z1 - 1; apartment(b, wi, x, c.h(x, fz), fz); UPDATERS.push(poseApartment); }
     if (xi === 1 && zi === 1) { // convenience store
       const x = (x0 + x1) / 2, z = (z0 + z1) / 2, y = c.h(x, z);
       b.push(b.T(x, y, z, 0)); b.set({ col: [0.95, 0.95, 0.95], style: 1, seed: 5 }); b.box(0, -0.4, 0, 18, 4.6, 14, { topStyle: 17 });
@@ -3369,13 +3812,14 @@ function buildJapan() {
       b.set({ col: [0.55, 0.6, 0.62], style: 18 }); b.box(9.02, 0.0, 0, 0.05, 2.6, 10); b.pop();
       continue;
     }
-    if (special < 0.1) { // garden with koi pond
+    if (special < 0.1 && !aptBlock) { // garden with koi pond
       const x = (x0 + x1) / 2, z = (z0 + z1) / 2; GARDEN_PONDS.push([x, z]); continue;
     }
     // houses around the block edge
     for (let hx = x0 + 5; hx < x1 - 4; hx += 10) for (const hz of [z0 + 5, z1 - 5]) {
       if (rng.r() < 0.12) continue;
       const w = rng.range(7, 9), d = rng.range(7, 9), fl = rng.r() < 0.6 ? 2 : 1;
+      if (aptBlock && hz > (z0 + z1) / 2) { rng.r(); rng.r(); continue; } // keep the random stream as it was
       jpHouse(b, hx, c.h(hx, hz), hz, (hz < (z0 + z1) / 2 ? 0 : Math.PI) + rng.range(-0.03, 0.03), w, d, fl, rng.r() * 100);
     }
     // vending machines and bicycles along the lanes
@@ -5018,6 +5462,8 @@ function startLive() {
   let mode = 'orbit', auto = true, lastInput = performance.now();
   let wt = 0; // world time
   let fly = null; // animated transition {t0, dur, a:{tgt,r,th,ph}, b:{...}}
+  let follow = null; // {i, p:[x,y,z]}: keep the orbit target fixed to a point on a wedge (close-ups ride the breathing)
+  const unfollow = () => { follow = null; };
   let tour = null; // guided flight start (world time)
   const free = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, speed: 80, keys: {} };
   const MINCLR = 2.0;
@@ -5035,7 +5481,7 @@ function startLive() {
   // ----- pointer
   let drag = null;
   el.addEventListener('contextmenu', e => e.preventDefault());
-  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey || e.button === 1 }; input(); fly = null; });
+  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey || e.button === 1 }; input(); fly = null; if (drag.pan) unfollow(); });
   el.addEventListener('pointerup', e => { drag = null; });
   el.addEventListener('pointermove', e => {
     if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
@@ -5058,7 +5504,7 @@ function startLive() {
     e.preventDefault(); input(); fly = null;
     if (mode === 'free') { free.speed = clamp(free.speed * (e.deltaY > 0 ? 0.85 : 1.18), 5, 2000); return; }
     const f = Math.exp(clamp(e.deltaY, -200, 200) * 0.0012); const hit = pickGround(e.clientX, e.clientY);
-    if (hit && f < 1) tgt.lerp(hit, 1 - f); r *= f;
+    if (hit && f < 1) { tgt.lerp(hit, 1 - f); unfollow(); } r *= f;
   }, { passive: false });
   // ----- keys
   const VIEW = [ // per country: local target, distance, polar, azimuth offset (chosen to keep the sun behind or beside the camera)
@@ -5066,6 +5512,9 @@ function startLive() {
     [1750, 0, 1500, 1.0, -0.7], [1700, 0, 1300, 1.05, -0.2], [1600, 0, 1600, 1.0, 0.5], [1350, 0, 1500, 1.05, 1.2]];
   const flyTo = (b, dur = 3.2) => { fly = { t0: performance.now() / 1000, dur, a: { tgt: tgt.clone(), r, th, ph }, b }; auto = false; };
   const goCountry = (i) => { const v = VIEW[i]; const p = l2w(i, v[0], C[i].h(v[0], v[1]) + 20, v[1], wt); flyTo({ tgt: p.clone(), r: v[2], th: wedgeAngle(i) + Math.PI + v[4] * 0.35, ph: v[3] }); toast(COUNTRY_NAMES[i]); };
+  const goApartment = () => { const v = APT.view(wt); const P = new THREE.Vector3(...v.pos), L = new THREE.Vector3(...v.look); const o = P.clone().sub(L); const rr = o.length();
+    const [lx, lz] = w2l(APT.wi, L.x, L.z, wt); follow = { i: APT.wi, p: [lx, L.y, lz] };
+    flyTo({ tgt: L, r: rr, th: Math.atan2(o.z, o.x), ph: Math.acos(clamp(o.y / rr, -1, 1)) }, 4.5); toast('Tokyo, third floor'); };
   const goOverview = () => { flyTo({ tgt: new THREE.Vector3(0, -100, 0), r: 7600, th: -0.52, ph: 1.12 }); toast('The Disc'); };
   const goCore = () => { const d = GAPDIR(7); flyTo({ tgt: new THREE.Vector3(0, -330, 0), r: 240, th: Math.atan2(d[1], d[0]), ph: 1.35 }, 4); toast('The Core'); };
   const startFree = () => { mode = 'free'; free.pos.copy(camera.position); const d = new THREE.Vector3(); camera.getWorldDirection(d); free.yaw = Math.atan2(-d.x, -d.z); free.pitch = Math.asin(clamp(d.y, -1, 1)); toast('Free flight'); };
@@ -5078,7 +5527,9 @@ function startLive() {
     if (k === 'g') { gfx.cycle(); return; }
     if (k === 't') { if (mode === 'tour') { endTour(); return; } if (mode === 'free') endFree(); auto = false; startTour(); return; }
     if (mode === 'tour' && k !== 'shift') endTour();
+    if (k >= '1' && k <= '8' || k === '0' || k === 'c' || k === 'f') unfollow();
     if (k >= '1' && k <= '8') { if (mode === 'free') endFree(); goCountry(+k - 1); input(); }
+    else if (k === 'i') { if (mode === 'free') endFree(); input(); goApartment(); }
     else if (k === '0') { if (mode === 'free') endFree(); goOverview(); input(); }
     else if (k === 'c') { if (mode === 'free') endFree(); goCore(); input(); }
     else if (k === 'f') { if (mode === 'free') endFree(); else startFree(); input(); }
@@ -5103,6 +5554,7 @@ function startLive() {
       if (K.e || K[' ']) free.pos.y += sp; if (K.q) free.pos.y -= sp;
       clearance(free.pos); camera.position.copy(free.pos); camera.up.set(0, 1, 0); camera.lookAt(free.pos.clone().add(fwd)); camera.fov = 55; camera.updateProjectionMatrix();
     } else {
+      if (follow) { const p = l2w(follow.i, follow.p[0], follow.p[1], follow.p[2], wt); if (fly) fly.b.tgt.copy(p); else tgt.copy(p); }
       if (fly) { const u = clamp((now - fly.t0) / fly.dur, 0, 1); const e = u * u * (3 - 2 * u); const A = fly.a, B = fly.b;
         let dth = B.th - A.th; while (dth > Math.PI) dth -= 2 * Math.PI; while (dth < -Math.PI) dth += 2 * Math.PI;
         // arc: go up a little mid-flight so long hops read as flights
@@ -5148,6 +5600,7 @@ async function buildWorld() {
     await progress('faces ' + i);
   }
   if (typeof buildContent === 'function') await buildContent();
+  if (PARAMS.get('sitter') !== 'none') { const u = PARAMS.get('sitter'); try { await APT.loadGirl(u || APT.SITTER.glb, u ? null : APT.SITTER.clip); } catch (e) { console.warn('desk sitter not loaded, keeping the placeholder', e); } }
 }
 function poseWorld(t) {
   U.uTime.value = t;
@@ -5180,6 +5633,8 @@ window.ready = (async () => {
   return true;
 })();
 window.renderAt = async (t) => { await window.ready; poseWorld(t); if (flightPose) flightPose(t); renderFrame(t); renderer.getContext().finish(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true; };
+// handles for tests and the offline renderer
+window.__world = { camera, renderer, poseWorld, renderFrame, l2w, w2l, U, APT, COLLIDERS, flight: (t) => { if (flightPose) flightPose(t); } };
 window.__renderSync = (t) => { poseWorld(t); if (flightPose) flightPose(t); renderFrame(t); };
 // raw RGBA readback of the drawing buffer (bottom-up rows), used by the offline renderer
 window.__grab = () => { const gl = renderer.getContext(); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
