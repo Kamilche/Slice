@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shoreline Close-Up</title>
+<meta name="description" content="A real-time 3D close-up of waves washing up a sandy beach, built with three.js and custom shaders. Drag to look around, scroll to zoom in on the foam, the thin sheet of water and the wet sand that darkens and slowly dries.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: full-bleed canvas; title top-left and controls top-right sit over the sky, so the sand and water stay clear */
+  --ink:#f4f7f8; --ink-dim:rgba(244,247,248,.70); --glass:rgba(10,28,38,.40); --line:rgba(255,255,255,.20);
+  --sun:#ffd9a6; --deep:#0b1b24;
+  --display:"Instrument Serif","Iowan Old Style",Georgia,serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{height:100%;margin:0;background:var(--deep);color:var(--ink);font:12px/1.4 var(--mono);overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas.drag{cursor:grabbing}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#veil{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;
+  background:var(--deep);font:italic 26px/1.3 var(--display);color:var(--ink);transition:opacity .9s ease;z-index:5}
+#veil.gone{opacity:0;pointer-events:none}
+#veil.err{font:13px/1.6 var(--mono);white-space:pre-wrap;max-width:none}
+
+#title{position:fixed;left:20px;top:16px;z-index:2;pointer-events:none;text-shadow:0 1px 14px rgba(0,30,50,.45)}
+#title h1{margin:0;font:italic 30px/1.05 var(--display);font-weight:400;letter-spacing:.01em}
+#title p{margin:6px 0 0;color:var(--ink-dim);font-size:11px;letter-spacing:.04em}
+#title a{pointer-events:auto;display:inline-block;margin-top:10px;color:var(--ink-dim);text-decoration:none;font-size:11px;letter-spacing:.06em}
+#title a:hover{color:var(--sun)}
+
+#panel{position:fixed;right:16px;top:16px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
+  display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
+  background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+#views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button{font:500 11px/1 var(--mono);letter-spacing:.03em;color:var(--ink);background:rgba(255,255,255,.07);
+  border:1px solid var(--line);border-radius:7px;padding:8px 4px;cursor:pointer}
+button:hover{background:rgba(255,255,255,.16)}
+button[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+.row{display:grid;grid-template-columns:52px 1fr 44px;align-items:center;gap:10px}
+.row label{color:var(--ink-dim);letter-spacing:.04em}
+.row output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line);border-radius:2px}
+input[type=range]::-moz-range-track{height:2px;background:var(--line);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-6px;border-radius:50%;background:var(--sun);border:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--sun);border:0}
+#foot{display:flex;justify-content:space-between;gap:10px;color:var(--ink-dim);font-size:10.5px;letter-spacing:.03em;white-space:nowrap}
+#stat{font-variant-numeric:tabular-nums}
+body.bare #title,body.bare #panel{display:none}
+@media (max-width:640px){
+  #title h1{font-size:24px}
+  #title p{display:none}
+  #panel{top:auto;bottom:16px;left:16px;right:16px;width:auto}
+}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D view of waves washing up a sandy beach"></canvas>
+<div id="veil" role="status">Building the shoreline…</div>
+
+<div id="title">
+  <h1>Shoreline Close-Up</h1>
+  <p>drag to look · scroll to zoom · right-drag to slide along the beach</p>
+  <a href="../">&larr; Kamilche</a>
+</div>
+
+<div id="panel">
+  <div id="views" role="group" aria-label="Camera view">
+    <button type="button" id="v-shore" data-view="shore" aria-pressed="true">Shore</button>
+    <button type="button" id="v-low" data-view="low" aria-pressed="false">Low</button>
+    <button type="button" id="v-over" data-view="over" aria-pressed="false">Above</button>
+    <button type="button" id="v-sea" data-view="sea" aria-pressed="false">Wide</button>
+  </div>
+  <div class="row"><label for="sun">Sun</label><input id="sun" type="range" min="5" max="70" step="1" value="18"><output id="sun-o" for="sun">18°</output></div>
+  <div class="row"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div>
+  <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div>
+  <div id="foot"><span>space pause · H hide</span><span id="stat"></span></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var veil = $('veil');
+function fail(msg) { veil.textContent = msg; veil.classList.remove('gone'); veil.classList.add('err'); }
+
+if (!window.THREE) { fail('three.js did not load, so the scene cannot start.\nCheck the connection and reload the page.'); return; }
+var TEST = window.SHORE_TEST || null;
+
+var canvas = $('c'), renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+} catch (err) { fail('WebGL is not available in this browser, so the scene cannot be drawn.'); return; }
+if (!renderer.capabilities.isWebGL2) { fail('This scene needs WebGL 2, which this browser does not offer.'); return; }
+
+// Surface shader compile problems on the page instead of leaving a black screen.
+var cerr = console.error;
+console.error = function () {
+  cerr.apply(console, arguments);
+  var s = Array.prototype.join.call(arguments, ' ');
+  if (s.indexOf('THREE.WebGLProgram') >= 0 || s.indexOf('THREE.WebGLShader') >= 0) {
+    fail('The shader did not compile on this graphics card.\n\n' + s.slice(0, 900));
+  }
+};
+
+/* =====================================================================
+   GLSL
+   One mesh draws both sand and water. Every pixel works out the sand
+   height and the water level at its own spot, so the waterline is exact
+   at any zoom. A small texture remembers when each patch of sand was
+   last under water; that is what makes it dark, glossy, then dry.
+   ===================================================================== */
+
+var NOISE = [
+'uniform float uTime;',
+'uint pcg(uint v){ uint s = v*747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (w >> 22u) ^ w; }',
+'float h11(float p){ return float(pcg(uint(int(p))))*2.3283064e-10; }',
+'float h21(vec2 p){ ivec2 i = ivec2(p); return float(pcg(uint(i.x) + pcg(uint(i.y))))*2.3283064e-10; }',
+'vec2 h22(vec2 p){ ivec2 i = ivec2(p); uint a = pcg(uint(i.x) + pcg(uint(i.y))); uint b = pcg(a + 2654435769u); return vec2(float(a), float(b))*2.3283064e-10; }',
+'float vn1(float x){ float i = floor(x), f = x - i; f = f*f*(3.0 - 2.0*f); return mix(h11(i), h11(i + 1.0), f); }',
+'float vn2(vec2 p){ vec2 i = floor(p), f = p - i; f = f*f*(3.0 - 2.0*f);',
+'  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }',
+// value noise with analytic derivatives: (value 0..1, d/dx, d/dy)
+'vec3 vnd(vec2 p){ vec2 i = floor(p), f = p - i;',
+'  vec2 u = f*f*f*(f*(f*6.0 - 15.0) + 10.0), du = 30.0*f*f*(f*(f - 2.0) + 1.0);',
+'  float a = h21(i), b = h21(i + vec2(1.0, 0.0)), c = h21(i + vec2(0.0, 1.0)), d = h21(i + vec2(1.0, 1.0));',
+'  float k1 = b - a, k2 = c - a, k3 = a - b - c + d;',
+'  return vec3(a + k1*u.x + k2*u.y + k3*u.x*u.y, du*vec2(k1 + k3*u.y, k2 + k3*u.x)); }',
+// gradient noise with analytic derivatives: (value about -0.7..0.7, d/dx, d/dy)
+'vec2 g2(vec2 i){ float a = h21(i)*6.2831853; return vec2(cos(a), sin(a)); }',
+'vec3 gnd(vec2 p){ vec2 i = floor(p), f = p - i;',
+'  vec2 u = f*f*f*(f*(f*6.0 - 15.0) + 10.0), du = 30.0*f*f*(f*(f - 2.0) + 1.0);',
+'  vec2 ga = g2(i), gb = g2(i + vec2(1.0, 0.0)), gc = g2(i + vec2(0.0, 1.0)), gd = g2(i + vec2(1.0, 1.0));',
+'  float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0)), vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));',
+'  float k = va - vb - vc + vd;',
+'  return vec3(va + u.x*(vb - va) + u.y*(vc - va) + u.x*u.y*k,',
+'    ga + u.x*(gb - ga) + u.y*(gc - ga) + u.x*u.y*(ga - gb - gc + gd) + du*(u.yx*k + vec2(vb, vc) - va)); }',
+// cellular noise: (F1, F2, cell id)
+'vec3 voro(vec2 p){ vec2 i = floor(p), f = p - i; float d1 = 9.0, d2 = 9.0, id = 0.0;',
+'  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){',
+'    vec2 g = vec2(float(x), float(y)); vec2 o = h22(i + g); vec2 r = g + o - f; float d = dot(r, r);',
+'    if(d < d1){ d2 = d1; d1 = d; id = o.x; } else if(d < d2){ d2 = d; } }',
+'  return vec3(sqrt(d1), sqrt(d2), id); }',
+// nearest cell: (vector to its centre, distance to the cell wall, cell id)
+'vec4 cellNear(vec2 p){ vec2 i = floor(p), f = p - i; float d1 = 9.0, d2 = 9.0, id = 0.0; vec2 r1 = vec2(0.0);',
+'  for(int y = -1; y <= 1; y++) for(int x = -1; x <= 1; x++){',
+'    vec2 g = vec2(float(x), float(y)); vec2 o = h22(i + g); vec2 r = g + o - f; float d = dot(r, r);',
+'    if(d < d1){ d2 = d1; d1 = d; r1 = r; id = o.y; } else if(d < d2){ d2 = d; } }',
+'  return vec4(r1, sqrt(d2) - sqrt(d1), id); }'
+].join('\n');
+
+var SCENE = [
+'uniform float uSwell;',
+'const float WT = 6.6;',      // seconds between waves
+'const float V0 = 3.05;',     // speed of the swash front as it leaves the sea
+'const float ACC = 1.15;',    // how hard the slope slows it down
+'const float LT = 8.0;',      // length of the water lens behind a front
+'const float BACK = 1.55;',   // backwash takes this much longer than uprush
+'const float BASE = -0.05;',  // resting water level
+
+// ---- sand ----
+'float cuspF(float x){ return sin(x*0.33 + 1.3*sin(x*0.071)); }',
+'float hsMacro(vec2 p){ float z = p.y;',
+'  float h = z > 0.0 ? 1.15*tanh(z*0.075/1.15) : z*0.075/(1.0 - 0.012*z);',
+'  h += 0.045*cuspF(p.x)*smoothstep(-3.0, 2.5, z)*(1.0 - smoothstep(5.0, 11.0, z));',
+'  h += 0.02*(vn1(p.x*0.21 + 3.7) - 0.5)*smoothstep(-6.0, 0.0, z);',
+'  float du = smoothstep(16.0, 42.0, z);',
+'  h += du*(2.4 + 1.5*sin(p.x*0.045 + 1.0)*sin(p.x*0.017 + z*0.02));',
+'  return h; }',
+// small lumps: smooth where the sea packs the sand, rougher up the dry beach. (height, d/dx, d/dz)
+'vec3 hsBump(vec2 p){',
+'  float dry = smoothstep(4.6, 8.5, p.y);',
+'  vec3 a = vnd(p*2.3 + 11.0), b = vnd(p*6.1 + 5.0);',
+'  float a1 = mix(0.006, 0.034, dry), a2 = mix(0.0018, 0.013, dry);',
+'  return vec3((a.x - 0.5)*a1 + (b.x - 0.5)*a2, a.yz*(2.3*a1) + b.yz*(6.1*a2)); }',
+
+// ---- waves ----
+// Each wave is a front that travels in from the sea, climbs the beach like a
+// thrown ball (fast, slowing, stopping), then drains back. waveX holds
+// everything that depends only on position along the shore; waveZ turns it
+// into a water level and a foam amount at one distance up the beach.
+'struct WX { float F; float A; float bore; float ph; float phm; float tdec; float G; float brk; float n; float zm; };',
+'WX waveX(float n, float x, float h0){',
+'  WX w; w.n = n; w.zm = 0.0;',
+'  float r1 = h21(vec2(n, 1.0)), r2 = h21(vec2(n, 2.0)), r3 = h21(vec2(n, 3.0));',
+'  float kn = (0.78 + 0.36*r2)*(0.93 + 0.09*sin(n*0.83))*uSwell;',
+'  float phi = uTime - (n + (r1 - 0.5)*0.3)*WT - x*(0.022 + 0.008*(r3 - 0.5));',
+'  float klo = kn*(0.88 + 0.24*vn1(x*0.085 + n*31.7));',
+'  float v0 = V0*klo, toe0 = 0.23*klo;',
+'  float F, A, bore, phm, fade = 1.0, G;',
+'  if(phi < 0.0){',                                   // still out at sea
+'    phm = v0/ACC;',
+'    F = v0*phi*(1.0 - 0.03*phi);',
+'    float fa = smoothstep(-31.0, -21.0, phi);',
+'    bore = toe0*(0.5 + 0.5*smoothstep(-24.0, -6.0, phi))*fa;',
+'    A = (0.012 - BASE + h0*smoothstep(-2.5, 0.0, phi))*fa + bore;',
+'    G = 0.3*F;',
+'  } else {',                                         // on the beach
+'    float v0s = v0*(0.93 + 0.14*vn1(x*0.6 + n*17.3));',
+'    phm = v0s/ACC;',
+'    float zmax = 0.5*v0s*phm, Zed, toe; w.zm = zmax;',
+'    if(phi < phm){ F = (v0s - 0.5*ACC*phi)*phi; Zed = F; float q = 1.0 - phi/phm; toe = toe0*q*q + 0.012; }',
+'    else { F = zmax; float s = (phi - phm)/(phm*BACK); Zed = max(zmax*(1.0 - s*s), -0.3*zmax);',
+'           toe = 0.012*clamp(1.5 - s, 0.0, 1.0); fade = 1.0 - smoothstep(1.08, 1.5, s); }',
+'    bore = toe*fade;',
+'    A = (hsMacro(vec2(x, Zed)) - BASE + toe)*fade;',
+'    G = 0.85*Zed;',
+'  }',
+'  float wig = (vn1(x*1.7 + n*9.1) - 0.5)*0.55*smoothstep(-3.0, 1.5, phi)',
+'            + (vn1(x*5.3 + n*3.3) - 0.5)*0.14*smoothstep(-6.0, 0.0, phi)',
+'            + (vn1(x*11.0 + n*7.7) - 0.5)*0.07*smoothstep(-1.5, 1.0, phi);',
+'  w.brk = smoothstep(-8.4, -5.6, phi + (vn1(x*0.23 + n*5.7) - 0.5)*3.0 + (r3 - 0.5)*1.5);',
+'  bore *= 0.55 + 0.9*vn2(vec2(x*0.9, uTime*0.45 + n*5.1));',
+'  wig += (vn2(vec2(x*3.1, uTime*0.7 + n*3.3)) - 0.5)*0.9*bore*w.brk;',
+'  w.F = F + wig; w.A = A; w.bore = bore; w.ph = phi; w.phm = phm; w.G = G;',
+'  w.tdec = exp(-max(phi - phm, 0.0)/3.2)*fade;',
+'  return w; }',
+'void waveZ(WX w, float z, inout float L, inout float foam, inout vec3 adv, inout float hd){',
+'  float u = w.F - z;',                               // distance behind the front
+'  float wd = mix(2.6, 0.50, smoothstep(-32.0, -5.0, z));',
+'  float rise = smoothstep(0.0, wd, u);',
+'  float head = w.brk*rise*exp(-max(u - wd, 0.0)/0.65);',
+'  L += w.A*rise*exp(-max(u, 0.0)/LT) + 0.42*w.bore*head; hd += 0.42*w.bore*head;',
+'  float ub = max(u - 0.7*wd, 0.0);',
+'  float lens = mix(0.85, 0.35, clamp(w.ph/w.phm, 0.0, 1.0));',
+'  float dens = w.brk*smoothstep(0.0, 0.3*wd, u)*(1.05*exp(-ub/lens) + 0.36*exp(-ub/10.0))*w.tdec;',
+'  if(dens > adv.z){ adv = vec3(w.G, w.n, dens); }',
+'  foam = max(foam, dens); }',
+// lumps that churn on top of a breaking front
+'float churn(vec2 p){ return 1.3*gnd(p*2.6 + vec2(0.0, uTime*0.9)).x + 0.7*gnd(p*6.3 + vec2(uTime*1.3, -uTime*0.6)).x; }',
+'void waves(vec2 p, out float L, out float foam, out vec3 adv){',
+'  L = BASE; foam = 0.0; adv = vec3(0.0, 0.0, -1.0); float hd = 0.0;',
+'  float h0 = hsMacro(vec2(p.x, 0.0));',
+'  float n0 = floor((uTime - p.x*0.022)/WT);',
+'  for(int i = WAVE_LO; i <= WAVE_HI; i++){ WX a = waveX(n0 + float(i), p.x, h0); waveZ(a, p.y, L, foam, adv, hd); }',
+'  if(hd > 0.002){ L += 0.8*hd*churn(p); } }',
+// level plus its slope, sharing the along-shore work between the three samples
+'void wavesGrad(vec2 p, float e, out float L, out vec2 gL, out float foam, out vec3 adv){',
+'  L = BASE; float Lx = BASE, Lz = BASE, f1 = 0.0, hd = 0.0, hx = 0.0, hz = 0.0; vec3 a1 = vec3(0.0, 0.0, -1.0);',
+'  foam = 0.0; adv = vec3(0.0, 0.0, -1.0);',
+'  float h0 = hsMacro(vec2(p.x, 0.0)), h1 = hsMacro(vec2(p.x + e, 0.0));',
+'  float n0 = floor((uTime - p.x*0.022)/WT);',
+'  for(int i = WAVE_LO; i <= WAVE_HI; i++){',
+'    float n = n0 + float(i);',
+'    WX a = waveX(n, p.x, h0); WX b = waveX(n, p.x + e, h1);',
+'    waveZ(a, p.y, L, foam, adv, hd); waveZ(a, p.y + e, Lz, f1, a1, hz); waveZ(b, p.y, Lx, f1, a1, hx); }',
+'  if(hd > 0.002){ L += 0.8*hd*churn(p); Lx += 0.8*hx*churn(p + vec2(e, 0.0)); Lz += 0.8*hz*churn(p + vec2(0.0, e)); }',
+'  gL = vec2(Lx - L, Lz - L)/e; }',
+// Seconds since the sea last covered a spot, worked out from the last eight waves.
+// Used to start the wetness memory and for sand beyond the area it covers.
+'float ageAnalytic(vec2 p){',
+'  float age = 200.0;',
+'  float n0 = floor((uTime - p.x*0.022)/WT);',
+'  for(int i = -7; i <= 0; i++){',
+'    WX w = waveX(n0 + float(i), p.x, 0.0);',
+'    if(w.ph >= 0.0 && p.y < w.F - 0.3){',
+'      float a = 0.0;',
+'      if(w.ph > w.phm){ float sl = sqrt(clamp(1.0 - p.y/max(w.zm, 0.05), 0.0, 2.2)); a = max(w.ph - w.phm*(1.0 + sl*BACK), 0.0); }',
+'      age = min(age, a);',
+'    }',
+'  }',
+'  return age; }'
+].join('\n');
+
+var FOAM = [
+// lace: 0 along cell walls (where foam gathers), larger inside the holes; three sizes of cell
+'float foamLace(vec2 q){',
+'  vec2 wq = q + 0.18*vec2(vn2(q*1.3 + 7.0), vn2(q*1.3 + 31.0));',
+'  vec3 a = voro(wq*3.1), b = voro(wq*8.3 + 4.0), c = voro(wq*23.0 + 1.7);',
+'  return (a.y - a.x)*0.62 + (b.y - b.x)*0.34 + (c.y - c.x)*0.20; }',
+// how far inside the foam a point is (above 0 = foam); fq is the pattern position, carried along with the water
+'float foamIn(vec2 p, float rho, vec3 adv, out vec2 fq, out float th){',
+'  fq = vec2(p.x, p.y - adv.x) + mod(adv.y, 64.0)*vec2(13.7, 5.3);',
+'  th = rho*(0.6 + 0.8*vn2(fq*0.55 + 3.0))*0.8; th = min(th, 0.70 + 3.0*max(rho - 0.85, 0.0));',
+'  return th - foamLace(fq); }'
+].join('\n');
+
+// Bubbles: fine foam is plain white; scattered larger bubbles are clear in the middle with a
+// white rim and a glint. Thin foam has more of the large clear ones. (opacity, brightness, glint)
+var BUBBLES = [
+'vec3 bubbles(vec2 q, float thin, float fp, vec2 sunXZ){',
+'  float pb = 0.05 + 0.50*thin;',
+'  float avg = 1.0 - 0.40*pb, w1 = clamp(0.010/(fp*2.5) - 0.6, 0.0, 1.0);',
+'  if(w1 <= 0.0) return vec3(avg, 1.0, 0.0);',
+'  vec4 c = cellNear(q*105.0);',
+'  float big = step(c.w, pb);',
+'  float r = length(c.xy), rad = 0.26 + 0.20*fract(c.w*33.3);',
+'  float disc = (1.0 - smoothstep(rad - 0.07, rad, r))*smoothstep(0.0, 0.06, c.z);',
+'  float ring = disc*smoothstep(rad - 0.20, rad - 0.05, r);',
+'  float op = 1.0 - big*disc*(0.80 - 0.55*ring);',
+'  float br = 0.94 + 0.10*fract(c.w*57.3) + 0.10*big*ring;',
+'  float gl = big*(1.0 - smoothstep(0.04, 0.11, length(c.xy + sunXZ*rad*0.5)));',
+'  return vec3(mix(avg, op, w1), mix(1.0, br, w1), gl*w1); }'
+].join('\n');
+
+var SKY = [
+'uniform vec3 uSun, uSunCol, uAmb;',
+'uniform float uExposure;',
+'float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i = 0; i < 4; i++){ s += a*vn2(p); p = p*2.03 + vec2(17.1, 9.3); a *= 0.5; } return s/0.9375; }',
+'vec3 skyBase(vec3 d){',
+'  float y = clamp(d.y, 0.0, 1.0), sh = clamp(uSun.y, 0.0, 1.0);',
+'  vec3 zen = mix(vec3(0.10, 0.15, 0.34), vec3(0.07, 0.22, 0.60), smoothstep(0.0, 0.38, sh));',
+'  vec3 hor = mix(vec3(0.98, 0.60, 0.34), vec3(0.50, 0.68, 0.90), smoothstep(0.03, 0.42, sh));',
+'  vec3 c = mix(hor, zen, pow(y, 0.50))*1.25;',
+'  float sd = max(dot(d, uSun), 0.0);',
+'  return c + uSunCol*(0.04*pow(sd, 6.0) + 0.20*pow(sd, 64.0)); }',
+'vec3 skyCol(vec3 d, float disc){',
+'  vec3 c = skyBase(d);',
+'  float sd = max(dot(d, uSun), 0.0);',
+'  if(d.y > 0.01){',
+'    vec2 cp = d.xz/(d.y + 0.10)*0.55 + vec2(uTime*0.004, 0.0);',
+'    float f = fbm(cp);',
+'    float cov = smoothstep(0.52, 0.86, f)*smoothstep(0.01, 0.14, d.y);',
+'    vec3 lit = vec3(1.0, 0.98, 0.95)*(uSunCol*0.40 + uAmb*0.55) + uSunCol*0.5*pow(sd, 12.0);',
+'    vec3 shade = (uSunCol*0.16 + uAmb*0.75)*vec3(0.80, 0.84, 0.92);',
+'    c = mix(c, mix(lit, shade, smoothstep(0.62, 0.98, f)), cov*0.92);',
+'  }',
+'  return c + uSunCol*smoothstep(0.99962, 0.99985, sd)*26.0*disc; }',
+'vec3 tonemap(vec3 c){ c *= uExposure; c = (c*(2.51*c + 0.03))/(c*(2.43*c + 0.59) + 0.14);',
+'  c = clamp(c, 0.0, 1.0); c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.22);',
+'  return pow(clamp(c, 0.0, 1.0), vec3(1.0/2.2)); }'
+].join('\n');
+
+var BEACH_VS = [
+'#define WAVE_LO -2',
+'#define WAVE_HI 5',
+NOISE, SCENE,
+'uniform float uCenterX;',
+'out vec3 vW;',
+'void main(){',
+'  vec2 p = vec2(position.x + uCenterX, position.z);',
+'  float L, fo; vec3 adv; waves(p, L, fo, adv);',
+'  float hs = hsMacro(p) + hsBump(p).x;',
+'  L = mix(L, BASE + 0.03, smoothstep(140.0, 300.0, length(position.xz)));',
+'  vW = vec3(p.x, max(L, hs), p.y);',
+'  gl_Position = projectionMatrix*viewMatrix*vec4(vW, 1.0); }'
+].join('\n');
+
+var BEACH_FS = [
+'#define WAVE_LO -2',
+'#define WAVE_HI 5',
+NOISE, SCENE, FOAM, BUBBLES, SKY,
+'uniform highp sampler2D uSim;',
+'uniform vec4 uSimRect;',
+'uniform vec2 uSimRes;',
+'uniform float uTicks;',
+'in vec3 vW;',
+'layout(location = 0) out highp vec4 outColor;',
+'const vec3 SAND = vec3(0.52, 0.39, 0.25);',
+
+// fades a detail out before it gets smaller than a pixel
+'float lodw(float lambda, float fp){ return clamp(lambda/(fp*2.5) - 0.6, 0.0, 1.0); }',
+
+// wetness memory -> (glossy film, dampness, foam left behind), each 0..1
+'vec3 wetOf(float age, float foam, float z){',
+'  float tf = mix(45.0, 6.0, smoothstep(0.5, 5.5, z)), td = mix(200.0, 40.0, smoothstep(1.0, 6.0, z));',
+'  return vec3(1.0 - smoothstep(0.3, 1.0, age/tf), 1.0 - smoothstep(0.5, 1.0, age/td), foam*(1.0 - smoothstep(0.2, 4.5, age))); }',
+'vec3 simTexel(ivec2 c, float z){',
+'  c = clamp(c, ivec2(0), ivec2(uSimRes) - 1);',
+'  vec4 v = texelFetch(uSim, c, 0);',
+'  vec3 b = floor(v.rgb*255.0 + 0.5);',
+'  return wetOf(max(uTicks - (b.r + b.g*256.0 + b.b*65536.0), 0.0)/30.0, v.a, z); }',
+'vec3 simLookup(vec2 p){',
+'  vec2 uv = (p - uSimRect.xy)/uSimRect.zw;',
+'  vec2 m = min(uv, 1.0 - uv);',
+'  float inside = smoothstep(0.0, 0.015, min(m.x, m.y));',
+'  vec3 s = vec3(0.0);',
+'  if(inside > 0.0){',
+'    vec2 tc = uv*uSimRes; vec2 ic = floor(tc), f = tc - ic - 0.5;',
+'    vec2 w0 = 0.5*(0.5 - f)*(0.5 - f), w1 = 0.75 - f*f, w2 = 0.5*(0.5 + f)*(0.5 + f);',
+'    ivec2 ii = ivec2(ic);',
+'    for(int j = -1; j <= 1; j++){',
+'      float wy = j < 0 ? w0.y : (j == 0 ? w1.y : w2.y);',
+'      for(int i = -1; i <= 1; i++){ float wx = i < 0 ? w0.x : (i == 0 ? w1.x : w2.x); s += wx*wy*simTexel(ii + ivec2(i, j), p.y); }',
+'    }',
+'  }',
+'  if(inside < 1.0){ s = mix(wetOf(ageAnalytic(p), 0.0, p.y), s, inside); }',
+'  return s; }',
+
+'float caustic(vec2 q, float t, float depth){',
+'  vec3 a = gnd(q*2.9 + vec2(0.0, t*0.22));',
+'  vec3 b = gnd(q*5.3 + a.yz*0.35 + vec2(t*0.17, -t*0.21));',
+'  vec3 c = gnd(q*11.0 + b.yz*0.30 + vec2(-t*0.33, t*0.29));',
+'  float k = smoothstep(0.03, 0.22, depth);',
+'  float v = mix(b.x*0.55 + c.x*0.60, a.x*0.62 + b.x*0.50, k);',
+'  float r = 1.0 - smoothstep(0.0, 0.24, abs(v));',
+'  return r*r; }',
+
+'void main(){',
+'  vec2 p = vW.xz;',
+'  vec3 toC = cameraPosition - vW;',
+'  float dist = length(toC);',
+'  vec3 V = toC/dist;',
+'  float fpa = length(dFdx(p)), fpb = length(dFdy(p));',
+'  float fp = sqrt(max(fpa, fpb)*max(min(fpa, fpb), 1e-5));',
+'  float e = clamp(fp*1.5, 0.02, 0.8);',
+
+'  float L, rho; vec2 gL; vec3 adv;',
+'  wavesGrad(p, e, L, gL, rho, adv);',
+'  float hm = hsMacro(p);',
+'  vec2 gm = vec2(hsMacro(p + vec2(e, 0.0)) - hm, hsMacro(p + vec2(0.0, e)) - hm)/e;',
+'  vec3 hb = hsBump(p);',
+'  float d = L - hm - hb.x;',                         // water depth here; negative means bare sand
+'  float dd = max(d, 0.0);',
+'  float wat = smoothstep(0.0, 0.005, d);',
+
+   // ---- how wet is bare sand: a glossy film first, then dark damp sand, then dry ----
+'  float film = 1.0, damp = 1.0, strand = 0.0;',
+'  if(wat < 1.0){',
+'    vec3 s = simLookup(p);',
+'    float mott = vn2(p*7.0)*0.6 + vn2(p*23.0)*0.4;',
+'    film = max(wat, smoothstep(0.30, 0.70, s.x + (mott - 0.5)*0.45));',
+'    damp = max(wat, smoothstep(0.30, 0.70, s.y + (mott - 0.5)*0.25));',
+'    strand = s.z*(1.0 - wat);',
+'  }',
+
+   // ---- water surface: wave slope plus small ripples ----
+'  vec2 rip = vec2(0.0);',
+'  float ra = wat*smoothstep(0.0, 0.08, dd);',
+'  if(ra > 0.0){',
+'    float t = uTime;',
+'    rip  = gnd(p*2.3  + vec2( 0.11*t, 0.42*t)).yz*0.0253*lodw(0.43, fp);',
+'    rip += gnd(p*5.3  + vec2(-0.37*t, 0.55*t)).yz*0.0239*lodw(0.19, fp);',
+'    rip += gnd(p*12.7 + vec2( 0.61*t, 0.83*t)).yz*0.0203*lodw(0.079, fp);',
+'    rip += gnd(p*29.0 + vec2(-0.90*t, 1.30*t)).yz*0.0174*lodw(0.034, fp);',
+'    rip *= ra;',
+'  }',
+'  vec3 Nw = normalize(vec3(-gL.x - rip.x, 1.0, -gL.y - rip.y));',
+
+   // ---- look down through the water to the sand ----
+'  vec3 Rf = refract(-V, Nw, 0.752);',
+'  vec2 q = p + Rf.xz*(dd/max(-Rf.y, 0.35));',
+'  vec3 hq = hb;',
+'  if(wat > 0.0){ hq = hsBump(q); }',
+'  vec2 gs = gm + hq.yz;',
+
+   // ---- sand: mottling, grains, pebbles ----
+'  float tone = 1.0 + (vn2(q*3.7 + 9.0) - 0.5)*0.12 + (vn2(q*19.0) - 0.5)*0.10*lodw(0.05, fp)',
+'             + (vn2(q*150.0) - 0.5)*0.20*lodw(0.013, fp);',
+'  vec3 alb = SAND;',
+'  float glint = 0.0; vec2 gh = vec2(0.5);',
+'  float wg = lodw(0.004, fp);',
+'  if(wg > 0.0){',
+'    gh = h22(floor(mat2(0.8, -0.6, 0.6, 0.8)*q*520.0));',
+'    tone += (gh.x - 0.5)*0.42*wg;',
+'    alb = mix(alb, vec3(0.16, 0.14, 0.13), step(0.94, gh.y)*wg);',
+'    alb = mix(alb, vec3(0.86, 0.82, 0.74), step(gh.y, 0.05)*wg);',
+'    glint = step(0.965, gh.x)*wg;',
+'  }',
+'  alb *= tone;',
+'  float wp = lodw(0.03, fp);',
+'  if(wp > 0.0){',
+'    vec2 pc = q/0.19; vec2 ci = floor(pc), cf = pc - ci;',
+'    vec2 hh = h22(ci); float hp = h21(ci + 57.0);',
+'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0))){',
+'      vec2 o = cf - (0.22 + 0.56*hh);',
+'      float an = hh.x*6.2831853, ca = cos(an), sa = sin(an);',
+'      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.6*hh.y;',
+'      float k = length(orr)/mix(0.035, 0.11, fract(hp*37.7));',
+'      float ins = (1.0 - smoothstep(0.82, 1.0, k))*wp;',
+'      vec3 pcol = mix(vec3(0.20, 0.19, 0.19), vec3(0.44, 0.37, 0.30), fract(hp*91.3));',
+'      pcol = mix(pcol, vec3(0.78, 0.76, 0.70), step(0.8, fract(hp*13.1)));',
+'      alb *= mix(1.0, 0.70 + 0.30*smoothstep(1.0, 1.7, k), wp);',
+'      alb = mix(alb, pcol, ins);',
+'      gs -= normalize(o + 1e-5)*(k/sqrt(max(1.03 - k*k, 0.06)))*ins*0.8;',
+'    }',
+'  }',
+'  alb = mix(alb, mix(alb, vec3(dot(alb, vec3(0.33))), 0.22)*0.50, damp)*(1.0 - 0.13*film*(1.0 - wat));',
+'  float loose = mix(0.22, 1.0, max(smoothstep(4.6, 8.5, q.y), 0.6*(1.0 - damp)));',
+'  gs += (gnd(q*19.0 + 2.0).yz*0.11*lodw(0.05, fp) + gnd(q*47.0 + 7.0).yz*0.08*lodw(0.021, fp))*loose;',
+
+   // ---- light the sand ----
+'  vec3 Ns = normalize(vec3(-gs.x, 1.0, -gs.y));',
+'  vec3 sunL = uSunCol*max(dot(Ns, uSun), 0.0);',
+'  if(wat > 0.0){',
+'    float cs = smoothstep(0.004, 0.05, dd)*exp(-dd*0.8)*wat;',
+'    sunL *= mix(1.0, 0.68 + 1.2*caustic(q, uTime, dd), cs);',
+'  }',
+'  vec3 C = alb*(sunL + uAmb*(0.55 + 0.45*Ns.y));',
+'  vec3 Hv = normalize(uSun + V);',
+'  if(glint > 0.0){',
+'    vec3 gn = normalize(vec3((gh.y - 0.5)*1.4, 1.0, (fract(gh.x*91.7) - 0.5)*1.4));',
+'    C += uSunCol*pow(max(dot(gn, Hv), 0.0), 70.0)*5.0*glint*(1.0 - film);',
+'  }',
+'  C += uSunCol*pow(max(dot(Ns, Hv), 0.0), 48.0)*0.10*damp*(1.0 - film);',
+
+'  if(d < 0.0){ C *= 1.0 - 0.30*exp(d/(max(length(gL - gm - hb.yz), 0.03)*0.014)); }',
+
+   // ---- colour of the water itself: clear when thin, green-blue with depth ----
+'  if(wat > 0.0){',
+'    float path = dd*(1.0 + 1.0/max(-Rf.y, 0.35));',
+'    vec3 T = exp(-vec3(1.05, 0.25, 0.17)*path);',
+'    float turb = min(rho, 1.0)*0.25;',
+'    vec3 sc = vec3(0.02, 0.21, 0.30)*(uSunCol*(0.18 + 0.25*uSun.y) + uAmb*0.5);',
+'    sc = mix(sc, vec3(0.22, 0.24, 0.20)*(uSunCol*0.25 + uAmb*0.5), turb);',
+'    C = mix(C, C*T + sc*(1.0 - exp(-path*mix(0.7, 1.4, turb))), wat);',
+'  }',
+
+   // ---- sky mirrored in the water and in the film on wet sand ----
+'  float gloss = max(wat, film);',
+'  float satin = damp*0.38*(1.0 - gloss);',
+'  if(gloss + satin > 0.0){',
+'    vec3 Nf = normalize(vec3(-gm.x - hb.y*0.3, 1.0, -gm.y - hb.z*0.3));',
+'    vec3 Nr = normalize(mix(Nf, Nw, wat));',
+'    float rim = wat*(1.0 - smoothstep(0.002, 0.014, d));',
+'    C *= 1.0 - 0.10*rim;',
+'    float fr = 0.02 + 0.98*pow(1.0 - max(dot(Nr, V), 0.0), 5.0);',
+'    vec3 Rr = reflect(-V, Nr);',
+'    Rr.y = abs(Rr.y) + 0.02 + 0.16*smoothstep(20.0, 200.0, dist);',
+'    Rr = normalize(Rr);',
+'    float sd = max(dot(Rr, uSun), 0.0);',
+'    vec3 soft = skyBase(Rr) + uSunCol*pow(sd, 40.0)*0.5;',
+'    if(gloss > 0.0){',
+'      float rough = ra*lodw(0.19, fp);',
+'      vec3 rc = skyCol(Rr, rough) + uSunCol*(pow(sd, 400.0)*7.0 + pow(sd, 40.0)*0.5)*(1.0 - rough);',
+'      C = mix(C, rc, fr*gloss);',
+'    }',
+'    C = mix(C, soft, fr*satin);',
+'  }',
+
+   // ---- foam floating on the water ----
+'  vec2 sxz = normalize(uSun.xz + 1e-4);',
+'  vec3 Nfo = Nw;',
+'  float thickF = smoothstep(0.6, 1.2, rho);',
+'  if(thickF > 0.0){',
+'    vec2 fz = vec2(p.x, p.y - adv.x);',
+'    vec2 g = gnd(fz*14.0 + 2.0).yz*0.50*lodw(0.07, fp) + gnd(fz*37.0 + vec2(0.0, uTime*0.6)).yz*0.36*lodw(0.027, fp);',
+'    Nfo = normalize(Nw + vec3(-g.x, 0.0, -g.y)*thickF);',
+'  }',
+'  vec3 foamLit = vec3(0.88, 0.91, 0.94)*(uSunCol*(0.36 + 0.44*max(dot(Nfo, uSun), 0.0)) + uAmb*1.15);',
+'  if(wat > 0.0 && rho > 0.004){',
+'    vec2 fq; float th; float m = foamIn(p, rho, adv, fq, th);',
+'    float fo = mix(smoothstep(0.02, 0.62, th), smoothstep(-0.01, 0.07, m), lodw(0.06, fp));',
+'    fo *= smoothstep(0.003, 0.016, d);',
+'    if(fo > 0.0){',
+'      vec3 bb = bubbles(fq, 1.0 - smoothstep(0.02, 0.26, m), fp, sxz);',
+'      float mo = 0.86 + 0.20*vn2(fq*21.0)*lodw(0.048, fp) + 0.10*vn2(fq*61.0)*lodw(0.016, fp);',
+'      C = mix(C, foamLit*bb.y*mo + uSunCol*bb.z*0.6, fo*bb.x);',
+'    }',
+'  }',
+   // ---- foam left on the sand: holes open up as the bubbles pop ----
+'  if(strand > 0.01){',
+'    float m = strand*0.8 - foamLace(p*1.4 + 5.0);',
+'    float fo = mix(smoothstep(0.02, 0.62, strand*0.8), smoothstep(-0.01, 0.07, m), lodw(0.06, fp));',
+'    if(fo > 0.0){',
+'      vec3 bb = bubbles(p, max(1.0 - smoothstep(0.02, 0.26, m), 0.35), fp, sxz);',
+'      vec3 lit = vec3(0.86, 0.89, 0.92)*(uSunCol*(0.36 + 0.44*max(uSun.y, 0.0)) + uAmb*1.15);',
+'      C = mix(C, lit*bb.y + uSunCol*bb.z*0.6, fo*bb.x*0.78);',
+'    }',
+'  }',
+
+'  C = mix(C, skyBase(normalize(vec3(-V.x, 0.02, -V.z))), 1.0 - exp(-dist*0.0016));',
+'  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
+].join('\n');
+
+var SIM_VS = 'out vec2 vUv; void main(){ vUv = position.xy*0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+var SIM_FS = [
+'#define WAVE_LO -2',
+'#define WAVE_HI 1',
+NOISE, SCENE, FOAM,
+'uniform vec4 uSimRect;',
+'uniform float uTicks;',
+'in vec2 vUv;',
+'layout(location = 0) out highp vec4 outColor;',
+// Stamp the time (and the foam floating there) wherever the sand is under
+// water right now. Dry texels are left alone, so they keep their last stamp.
+'void main(){',
+'  vec2 p = uSimRect.xy + vUv*uSimRect.zw;',
+'  float L, rho; vec3 adv; waves(p, L, rho, adv);',
+'  float d = L - hsMacro(p) - hsBump(p).x;',
+'  if(d <= 0.0005) discard;',
+'  float fo = 0.0;',
+'  if(rho > 0.004){ vec2 fq; float th; fo = smoothstep(-0.01, 0.07, foamIn(p, rho, adv, fq, th)); }',
+'  float b2 = floor(uTicks/65536.0), b1 = floor((uTicks - b2*65536.0)/256.0), b0 = uTicks - b2*65536.0 - b1*256.0;',
+'  outColor = vec4(b0/255.0, b1/255.0, b2/255.0, fo); }'
+].join('\n');
+
+// One pass that fills the memory with a worked-out history, so the wet band is there from the first frame.
+var INIT_FS = [
+'#define WAVE_LO -2',
+'#define WAVE_HI 1',
+NOISE, SCENE,
+'uniform vec4 uSimRect;',
+'uniform float uTicks;',
+'in vec2 vUv;',
+'layout(location = 0) out highp vec4 outColor;',
+'void main(){',
+'  float tk = max(uTicks - floor(ageAnalytic(uSimRect.xy + vUv*uSimRect.zw)*30.0), 0.0);',
+'  float b2 = floor(tk/65536.0), b1 = floor((tk - b2*65536.0)/256.0), b0 = tk - b2*65536.0 - b1*256.0;',
+'  outColor = vec4(b0/255.0, b1/255.0, b2/255.0, 0.0); }'
+].join('\n');
+
+var SKY_VS = 'out vec2 vN; void main(){ vN = position.xy; gl_Position = vec4(position.xy, 1.0, 1.0); }';
+var SKY_FS = [
+NOISE, SKY,
+'uniform vec3 uCamX, uCamY, uCamZ;',
+'in vec2 vN;',
+'layout(location = 0) out highp vec4 outColor;',
+'void main(){',
+'  vec3 d = normalize(uCamZ + vN.x*uCamX + vN.y*uCamY);',
+'  outColor = vec4(tonemap(skyCol(d, 1.0)) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
+].join('\n');
+
+/* =====================================================================
+   Scene
+   ===================================================================== */
+
+var SIM = { x0: -16, z0: -2.5, w: 32, h: 16, rw: 2048, rh: 1024 };
+if (TEST) { SIM.rw = TEST.simW || 512; SIM.rh = TEST.simH || 256; }
+var simRT = new THREE.WebGLRenderTarget(SIM.rw, SIM.rh, {
+  minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat,
+  type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false, generateMipmaps: false
+});
+
+var U = {
+  uTime: { value: 0 }, uSwell: { value: 1 }, uTicks: { value: 0 }, uExposure: { value: 0.56 },
+  uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() },
+  uSim: { value: simRT.texture }, uSimRect: { value: new THREE.Vector4(SIM.x0, SIM.z0, SIM.w, SIM.h) },
+  uSimRes: { value: new THREE.Vector2(SIM.rw, SIM.rh) }, uCenterX: { value: 0 },
+  uCamX: { value: new THREE.Vector3() }, uCamY: { value: new THREE.Vector3() }, uCamZ: { value: new THREE.Vector3() }
+};
+function mat(vs, fs, names, extra) {
+  var u = {}; names.forEach(function (n) { u[n] = U[n]; });
+  var m = new THREE.ShaderMaterial(Object.assign({ uniforms: u, vertexShader: vs, fragmentShader: fs, glslVersion: THREE.GLSL3 }, extra || {}));
+  return m;
+}
+function tri() {
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  return g;
+}
+
+// wetness pass
+var simScene = new THREE.Scene(), simCam = new THREE.Camera();
+var simMesh = new THREE.Mesh(tri(), mat(SIM_VS, SIM_FS, ['uTime', 'uSwell', 'uSimRect', 'uTicks'], { depthTest: false, depthWrite: false }));
+simMesh.frustumCulled = false; simScene.add(simMesh);
+
+// main scene
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(50, 1, 0.05, 6000);
+var sky = new THREE.Mesh(tri(), mat(SKY_VS, SKY_FS, ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCamX', 'uCamY', 'uCamZ'], { depthTest: false, depthWrite: false }));
+sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
+
+// Ground grid: 5-6 cm cells where the waves run, stretching out toward the horizon.
+function axis(a, b, step, grow, nLo, nHi) {
+  var out = [], v = a, s = step, i, lo = [];
+  for (i = 0; i < nLo; i++) { s *= grow; v -= s; lo.push(v); }
+  lo.reverse(); out = lo;
+  var n = Math.round((b - a) / step);
+  for (i = 0; i <= n; i++) out.push(a + i * step);
+  v = b; s = step;
+  for (i = 0; i < nHi; i++) { s *= grow; v += s; out.push(v); }
+  return out;
+}
+var XS = axis(-9, 9, 0.06, 1.045, 140, 140), ZS = axis(-20, 11, 0.05, 1.10, 80, 80);
+var XSTEP = 0.06;
+(function () {
+  var nx = XS.length, nz = ZS.length, pos = new Float32Array(nx * nz * 3), idx = new Uint32Array((nx - 1) * (nz - 1) * 6), k = 0, i, j;
+  for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) { pos[k++] = XS[i]; pos[k++] = 0; pos[k++] = ZS[j]; }
+  k = 0;
+  for (j = 0; j < nz - 1; j++) for (i = 0; i < nx - 1; i++) {
+    var a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  var beach = new THREE.Mesh(g, mat(BEACH_VS, BEACH_FS,
+    ['uTime', 'uSwell', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uSim', 'uSimRect', 'uSimRes', 'uTicks', 'uCenterX'],
+    { side: THREE.DoubleSide }));
+  beach.frustumCulled = false; scene.add(beach);
+})();
+
+/* ---------- sun ---------- */
+function ss(a, b, x) { var t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function setSun(deg) {
+  var el = deg * Math.PI / 180, c = Math.cos(el);
+  U.uSun.value.set(-0.54 * c, Math.sin(el), -0.84 * c).normalize();
+  var s = ss(2, 26, deg), k = lerp(1.9, 3.0, s);
+  U.uSunCol.value.set(k, k * lerp(0.50, 0.95, s), k * lerp(0.22, 0.84, s));
+  var a = lerp(0.55, 0.82, s);
+  U.uAmb.value.set(a * lerp(0.50, 0.40, s), a * lerp(0.42, 0.56, s), a * lerp(0.45, 0.82, s));
+}
+
+/* ---------- camera: a small orbit control ---------- */
+function hsJS(x, z) {
+  var h = z > 0 ? 1.15 * Math.tanh(z * 0.075 / 1.15) : z * 0.075 / (1 - 0.012 * z);
+  h += 0.045 * Math.sin(x * 0.33 + 1.3 * Math.sin(x * 0.071)) * ss(-3, 2.5, z) * (1 - ss(5, 11, z));
+  var du = ss(16, 42, z);
+  return h + du * (2.4 + 1.5 * Math.sin(x * 0.045 + 1.0) * Math.sin(x * 0.017 + z * 0.02));
+}
+var VIEWS = {
+  shore: { tx: 0.4, tz: 1.9, r: 7.2, th: 0.62, ph: 1.24 },
+  low:   { tx: 1.6, tz: 2.6, r: 2.4, th: 1.05, ph: 1.47 },
+  over:  { tx: 0.0, tz: 1.6, r: 5.2, th: 0.0,  ph: 0.10 },
+  sea:   { tx: 0.0, tz: -6.0, r: 14, th: 0.25, ph: 1.36 }
+};
+var cur = Object.assign({}, VIEWS.shore), goal = Object.assign({}, VIEWS.shore), easeSlow = 0;
+function clampGoal() {
+  goal.tx = Math.min(Math.max(goal.tx, -9), 9);
+  goal.tz = Math.min(Math.max(goal.tz, -8), 10);
+  goal.r = Math.min(Math.max(goal.r, 0.35), 60);
+  goal.ph = Math.min(Math.max(goal.ph, 0.03), 1.555);
+}
+function placeCamera(dt) {
+  var k = 1 - Math.exp(-dt * (easeSlow > 0 ? 2.8 : 11));
+  easeSlow = Math.max(0, easeSlow - dt);
+  for (var key in cur) cur[key] += (goal[key] - cur[key]) * k;
+  var ty = Math.max(hsJS(cur.tx, cur.tz), -0.05) + 0.1, sp = Math.sin(cur.ph);
+  var x = cur.tx + cur.r * sp * Math.sin(cur.th), z = cur.tz + cur.r * sp * Math.cos(cur.th), y = ty + cur.r * Math.cos(cur.ph);
+  var minY = Math.max(hsJS(x, z), 0) + lerp(0.6, 0.3, ss(-2, 1.5, z));
+  camera.position.set(x, Math.max(y, minY), z);
+  camera.lookAt(cur.tx, ty, cur.tz);
+  camera.updateMatrixWorld();
+  var e = camera.matrixWorld.elements, tf = Math.tan(camera.fov * Math.PI / 360);
+  U.uCamX.value.set(e[0], e[1], e[2]).multiplyScalar(tf * camera.aspect);
+  U.uCamY.value.set(e[4], e[5], e[6]).multiplyScalar(tf);
+  U.uCamZ.value.set(-e[8], -e[9], -e[10]);
+  U.uCenterX.value = Math.round(cur.tx / XSTEP) * XSTEP;
+}
+var pts = {}, pinch = 0, viewButtons = document.querySelectorAll('#views button');
+function clearView() { for (var i = 0; i < viewButtons.length; i++) viewButtons[i].setAttribute('aria-pressed', 'false'); }
+function pan(dx, dy) {
+  var s = cur.r * Math.tan(camera.fov * Math.PI / 360) * 2 / canvas.clientHeight, ct = Math.cos(cur.th), st = Math.sin(cur.th);
+  goal.tx += (-ct * dx - st * dy) * s; goal.tz += (st * dx - ct * dy) * s;
+}
+canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+canvas.addEventListener('pointerdown', function (e) {
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  pts[e.pointerId] = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.button === 1 || e.shiftKey };
+  canvas.classList.add('drag'); pinch = 0;
+});
+canvas.addEventListener('pointermove', function (e) {
+  var p = pts[e.pointerId]; if (!p) return;
+  var dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  var ids = Object.keys(pts);
+  if (ids.length >= 2) {
+    var a = pts[ids[0]], b = pts[ids[1]], dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch > 0 && dist > 0) goal.r *= pinch / dist;
+    pinch = dist; pan(dx * 0.5, dy * 0.5);
+  } else if (p.pan) { pan(dx, dy); }
+  else { goal.th -= dx * 0.0045; goal.ph -= dy * 0.0045; }
+  clampGoal(); clearView();
+});
+function up(e) { delete pts[e.pointerId]; pinch = 0; if (!Object.keys(pts).length) canvas.classList.remove('drag'); }
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  goal.r *= Math.exp((e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * 0.0011); clampGoal(); clearView();
+}, { passive: false });
+function setView(name) {
+  var v = VIEWS[name]; if (!v) return;
+  // take the short way round
+  cur.th = ((cur.th + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+  for (var key in v) goal[key] = v[key];
+  easeSlow = 1.8; clearView();
+  $('v-' + name).setAttribute('aria-pressed', 'true');
+}
+for (var bi = 0; bi < viewButtons.length; bi++) viewButtons[bi].addEventListener('click', function () { setView(this.getAttribute('data-view')); });
+
+/* ---------- controls ---------- */
+var speed = 1, lastSpeed = 1;
+function bind(id, fmt, fn) {
+  var el = $(id), out = $(id + '-o');
+  function go() { var v = parseFloat(el.value); out.textContent = fmt(v); fn(v); }
+  el.addEventListener('input', go); go();
+}
+bind('sun', function (v) { return v.toFixed(0) + '°'; }, setSun);
+bind('swell', function (v) { return v.toFixed(2); }, function (v) { U.uSwell.value = v; });
+bind('speed', function (v) { return v === 0 ? 'pause' : v.toFixed(1) + '×'; }, function (v) { speed = v; });
+window.addEventListener('keydown', function (e) {
+  if (e.target && e.target.tagName === 'INPUT' && e.key !== 'h' && e.key !== 'H') return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    var el = $('speed');
+    if (speed > 0) { lastSpeed = speed; el.value = 0; } else { el.value = lastSpeed || 1; }
+    el.dispatchEvent(new Event('input'));
+  } else if (e.key === 'h' || e.key === 'H') { document.body.classList.toggle('bare'); }
+  else if (e.key >= '1' && e.key <= '4') { setView(['shore', 'low', 'over', 'sea'][+e.key - 1]); }
+});
+
+/* ---------- size, with the render scale backing off if frames run slow ---------- */
+var maxScale = Math.min(window.devicePixelRatio || 1, 2), scale = maxScale, cap = maxScale;
+if (TEST) { scale = cap = maxScale = TEST.scale || 1; }
+function resize() {
+  var w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+  var s = Math.min(scale, Math.sqrt(3.8e6 / (w * h)));
+  renderer.setPixelRatio(s); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+// Resizing clears the canvas, so it only happens at the start of a frame, right before drawing.
+// Doing it after a draw left one empty frame on screen: the stutter.
+var needResize = false;
+window.addEventListener('resize', function () { needResize = true; });
+
+/* ---------- time and the wetness memory ---------- */
+var T = 400, statEl = $('stat');
+renderer.autoClear = false;
+renderer.setClearColor(0x000000, 0);
+renderer.setRenderTarget(simRT); renderer.clear(); renderer.setRenderTarget(null);
+function simStep(t) {
+  U.uTime.value = t; U.uTicks.value = Math.floor(t * 30);
+  renderer.setRenderTarget(simRT); renderer.render(simScene, simCam); renderer.setRenderTarget(null);
+}
+(function () {
+  U.uTime.value = T; U.uTicks.value = Math.floor(T * 30);
+  var keep = simMesh.material;
+  simMesh.material = mat(SIM_VS, INIT_FS, ['uTime', 'uSwell', 'uSimRect', 'uTicks'], { depthTest: false, depthWrite: false });
+  renderer.setRenderTarget(simRT); renderer.render(simScene, simCam); renderer.setRenderTarget(null);
+  simMesh.material.dispose(); simMesh.material = keep;
+})();
+
+function draw(dt) {
+  placeCamera(dt);
+  simStep(T);
+  renderer.clear();
+  renderer.render(scene, camera);
+}
+
+var last = 0, acc = 0, cnt = 0, best = 1, shown = false, statT = 0, statN = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  var raw = last ? (now - last) / 1000 : 0.016; last = now;
+  var dt = Math.min(raw, 0.1);
+  T += dt * speed;
+
+  if (raw < 0.25) { acc += raw; cnt++; best = Math.min(best, raw); }
+  if (cnt >= 45) {
+    var avg = acc / cnt; acc = 0; cnt = 0;
+    if (avg > Math.max(best * 1.4, 1 / 48) && scale > 0.45) { cap = scale * 0.97; scale = Math.max(0.45, scale * 0.85); needResize = true; }
+    else if (avg < best * 1.12 && scale * 1.07 <= cap) { scale = Math.min(maxScale, scale * 1.07); needResize = true; }
+  }
+  if (needResize) { needResize = false; resize(); }
+  draw(dt);
+  if (!shown) { shown = true; veil.classList.add('gone'); }
+  statT += raw; statN++;
+  if (statT > 0.5) {
+    var sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+    statEl.textContent = sz.x + '×' + sz.y + ' · ' + Math.round(statN / statT) + ' fps';
+    statT = 0; statN = 0;
+  }
+}
+
+setSun(parseFloat($('sun').value));
+resize();
+if (TEST) {
+  // test hook: draw one frame at a chosen time and view
+  window.shore = {
+    shot: function (t, view) {
+      if (view) { var v = typeof view === 'string' ? VIEWS[view] : view; for (var k in v) { goal[k] = v[k]; cur[k] = v[k]; } }
+      if (t != null) T = t;
+      draw(0); veil.classList.add('gone');
+    },
+    sim: function (from, to, step) { for (var t = from; t <= to; t += step) simStep(t); },
+    sun: setSun, U: U
+  };
+  window.shore.shot(T);
+} else {
+  requestAnimationFrame(frame);
+}
+})();
+</script>
+</body>
+</html>
