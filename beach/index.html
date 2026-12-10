@@ -32,7 +32,7 @@ canvas.drag{cursor:grabbing}
 #title a{pointer-events:auto;display:inline-block;margin-top:10px;color:var(--ink-dim);text-decoration:none;font-size:11px;letter-spacing:.06em}
 #title a:hover{color:var(--sun)}
 
-#panel{position:fixed;right:16px;top:128px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
+#panel{position:fixed;right:128px;top:14px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
   display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
   background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
 #views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -41,7 +41,7 @@ button{font:500 11px/1 var(--mono);letter-spacing:.03em;color:var(--ink);backgro
 button:hover{background:rgba(255,255,255,.16)}
 button[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
 button:focus-visible,input:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
-.row{display:grid;grid-template-columns:52px 1fr 44px;align-items:center;gap:10px}
+.row{display:grid;grid-template-columns:30px 1fr 44px;align-items:center;gap:10px}
 .row label{color:var(--ink-dim);letter-spacing:.04em}
 .row output{text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
@@ -52,13 +52,19 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 #foot{display:flex;justify-content:space-between;gap:10px;color:var(--ink-dim);font-size:10.5px;letter-spacing:.03em;white-space:nowrap}
 #stat{font-variant-numeric:tabular-nums}
 body.bare #title,body.bare #panel,body.bare #nav{display:none}
+#panel[hidden]{display:none}
 /* camera gizmo, top right: drag the ball to orbit, click an axis to look along it */
-#nav{position:fixed;right:16px;top:14px;z-index:3;display:flex;gap:6px;align-items:flex-start}
-#navbtns{display:flex;flex-direction:column;gap:5px;padding-top:4px}
-button.round{width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;
+#nav{position:fixed;right:16px;top:14px;z-index:3;display:flex;flex-direction:column;gap:10px;align-items:center}
+#navbtns{display:flex;flex-direction:column;gap:7px;align-items:center}
+#gear[aria-expanded="true"]{background:rgba(255,255,255,.24)}
+#gear svg{stroke-width:1.5}
+button.round{width:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center;
   background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #nzoom,#npan{cursor:ns-resize;touch-action:none}
+.ico{display:grid;place-items:center;width:30px;height:30px;color:var(--ink-dim)}
+.ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#panel button.round{width:30px;height:30px}
 #npan{cursor:move}
 #snd[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
 #snd[aria-pressed="true"] .mute{display:none}
@@ -83,25 +89,25 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
 </div>
 
 <div id="nav">
+  <canvas id="gizmo" aria-label="View gizmo: drag to turn the view, click an axis to look along it"></canvas>
   <div id="navbtns">
-    <button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button>
     <button type="button" class="round" id="nzoom" aria-label="Zoom: drag up or down" title="Drag to zoom"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
     <button type="button" class="round" id="npan" aria-label="Move: drag" title="Drag to move along the beach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
+    <button type="button" class="round" id="gear" aria-expanded="false" aria-controls="panel" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-.9 2.6 1.7 2.2-2.2 1.7.9 2.6-2.6 1-.6 2.7-2.7-.7L12 21.2l-1.6-2.3-2.7.7-.6-2.7-2.6-1 .9-2.6L3.2 12l2.2-1.7-.9-2.6 2.6-1 .6-2.7 2.7.7z"/></svg></button>
   </div>
-  <canvas id="gizmo" aria-label="View gizmo: drag to turn the view, click an axis to look along it"></canvas>
 </div>
 
-<div id="panel">
+<div id="panel" hidden>
   <div id="views" role="group" aria-label="Camera view">
     <button type="button" id="v-shore" data-view="shore" aria-pressed="true">Shore</button>
     <button type="button" id="v-low" data-view="low" aria-pressed="false">Low</button>
     <button type="button" id="v-over" data-view="over" aria-pressed="false">Above</button>
     <button type="button" id="v-sea" data-view="sea" aria-pressed="false">Wide</button>
   </div>
-  <div class="row"><label for="sun">Sun</label><input id="sun" type="range" min="5" max="70" step="1" value="18"><output id="sun-o" for="sun">18°</output></div>
-  <div class="row"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div>
-  <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div>
-  <div class="row"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="1" value="70"><output id="vol-o" for="vol">70</output></div>
+  <div class="row"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button><input id="vol" type="range" min="0" max="100" step="1" value="70" aria-label="Volume"><output id="vol-o" for="vol">70</output></div>
+  <div class="row"><span class="ico" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><input id="sun" type="range" min="5" max="70" step="1" value="18" aria-label="Sun height"><output id="sun-o" for="sun">18°</output></div>
+  <div class="row"><span class="ico" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></span><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1" aria-label="Swell"><output id="swell-o" for="swell">1.00</output></div>
+  <div class="row"><span class="ico" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></span><input id="speed" type="range" min="0" max="2" step="0.05" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
 </div>
 
@@ -193,6 +199,9 @@ var SCENE = [
 '  float h = z > 0.0 ? 1.15*tanh(z*0.075/1.15) : z*0.075/(1.0 - 0.012*z);',
 '  h += 0.045*cuspF(p.x)*smoothstep(-3.0, 2.5, z)*(1.0 - smoothstep(5.0, 11.0, z));',
 '  h += 0.02*(vn1(p.x*0.21 + 3.7) - 0.5)*smoothstep(-6.0, 0.0, z);',
+// broad lumps and hollows, gentle where the waves run and stronger up the beach
+'  float lw = 0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z);',
+'  h += lw*(0.16*sin(p.x*0.41 + 1.7*sin(z*0.23))*sin(z*0.37 + 0.9*sin(p.x*0.19)) + 0.07*sin(p.x*0.93 + z*0.61)*sin(z*0.77 - p.x*0.29));',
 '  float du = smoothstep(16.0, 42.0, z);',
 '  h += du*(2.4 + 1.5*sin(p.x*0.045 + 1.0)*sin(p.x*0.017 + z*0.02));',
 '  return h; }',
@@ -375,7 +384,25 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 'uniform float uTicks;',
 'in vec3 vW;',
 'layout(location = 0) out highp vec4 outColor;',
-'const vec3 SAND = vec3(0.52, 0.39, 0.25);',
+'const vec3 SAND = vec3(0.43, 0.38, 0.32);',
+'uniform vec4 uOcc[24];',
+'uniform vec4 uOccBox;',
+'uniform int uOccN;',
+// shadow (x) and contact darkening (y) from the rocks and logs
+'vec2 occlude(vec2 p){',
+'  float sh = 1.0, ao = 1.0;',
+'  if(p.x < uOccBox.x || p.x > uOccBox.z || p.y < uOccBox.y || p.y > uOccBox.w) return vec2(1.0);',
+'  vec2 sd = -uSun.xz/max(uSun.y, 0.15);',
+'  for(int i = 0; i < 24; i++){',
+'    if(i >= uOccN) break;',
+'    vec4 o = uOcc[i];',
+'    vec2 d = p - o.xy; float r = o.z, dl = length(d);',
+'    ao *= 1.0 - 0.45*exp(-max(dl - r*0.8, 0.0)/(0.22*r + 0.05));',
+'    vec2 s = sd*o.w*0.85; float t = clamp(dot(d, s)/max(dot(s, s), 1e-4), 0.0, 1.0);',
+'    float rr = r*(1.0 - 0.45*t);',
+'    sh *= smoothstep(rr*0.55, rr*1.1 + 0.06, length(d - s*t));',
+'  }',
+'  return vec2(sh, ao); }',
 
 // fades a detail out before it gets smaller than a pixel
 'float lodw(float lambda, float fp){ return clamp(lambda/(fp*2.5) - 0.6, 0.0, 1.0); }',
@@ -481,7 +508,7 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '  if(wp > 0.0){',
 '    vec2 pc = q/0.19; vec2 ci = floor(pc), cf = pc - ci;',
 '    vec2 hh = h22(ci); float hp = h21(ci + 57.0);',
-'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0))){',
+'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0)) + 0.32*smoothstep(3.0, 9.0, q.y)){',
 '      vec2 o = cf - (0.22 + 0.56*hh);',
 '      float an = hh.x*6.2831853, ca = cos(an), sa = sin(an);',
 '      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.6*hh.y;',
@@ -500,12 +527,13 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 
    // ---- light the sand ----
 '  vec3 Ns = normalize(vec3(-gs.x, 1.0, -gs.y));',
-'  vec3 sunL = uSunCol*max(dot(Ns, uSun), 0.0);',
+'  vec2 oc = occlude(q);',
+'  vec3 sunL = uSunCol*max(dot(Ns, uSun), 0.0)*oc.x;',
 '  if(wat > 0.0){',
 '    float cs = smoothstep(0.004, 0.05, dd)*exp(-dd*0.8)*wat;',
 '    sunL *= mix(1.0, 0.68 + 1.2*caustic(q, uTime, dd), cs);',
 '  }',
-'  vec3 C = alb*(sunL + uAmb*(0.55 + 0.45*Ns.y));',
+'  vec3 C = alb*(sunL + uAmb*(0.55 + 0.45*Ns.y)*oc.y);',
 '  vec3 Hv = normalize(uSun + V);',
 '  if(glint > 0.0){',
 '    vec3 gn = normalize(vec3((gh.y - 0.5)*1.4, 1.0, (fract(gh.x*91.7) - 0.5)*1.4));',
@@ -634,6 +662,7 @@ NOISE, SKY,
    Scene
    ===================================================================== */
 
+var OCC_N = 24;
 var SIM = { x0: -16, z0: -2.5, w: 32, h: 16, rw: 2048, rh: 1024 };
 if (TEST) { SIM.rw = TEST.simW || 512; SIM.rh = TEST.simH || 256; }
 var simRT = new THREE.WebGLRenderTarget(SIM.rw, SIM.rh, {
@@ -646,8 +675,10 @@ var U = {
   uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() },
   uSim: { value: simRT.texture }, uSimRect: { value: new THREE.Vector4(SIM.x0, SIM.z0, SIM.w, SIM.h) },
   uSimRes: { value: new THREE.Vector2(SIM.rw, SIM.rh) }, uCenterX: { value: 0 },
+  uOcc: { value: [] }, uOccBox: { value: new THREE.Vector4() }, uOccN: { value: 0 },
   uCamX: { value: new THREE.Vector3() }, uCamY: { value: new THREE.Vector3() }, uCamZ: { value: new THREE.Vector3() }
 };
+for (var oi = 0; oi < OCC_N; oi++) U.uOcc.value.push(new THREE.Vector4());
 function mat(vs, fs, names, extra) {
   var u = {}; names.forEach(function (n) { u[n] = U[n]; });
   var m = new THREE.ShaderMaterial(Object.assign({ uniforms: u, vertexShader: vs, fragmentShader: fs, glslVersion: THREE.GLSL3 }, extra || {}));
@@ -695,9 +726,183 @@ var XSTEP = 0.06;
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   var beach = new THREE.Mesh(g, mat(BEACH_VS, BEACH_FS,
-    ['uTime', 'uSwell', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uSim', 'uSimRect', 'uSimRes', 'uTicks', 'uCenterX'],
+    ['uTime', 'uSwell', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uSim', 'uSimRect', 'uSimRes', 'uTicks', 'uCenterX', 'uOcc', 'uOccBox', 'uOccN'],
     { side: THREE.DoubleSide }));
   beach.frustumCulled = false; scene.add(beach);
+})();
+
+/* ---------- rocks, driftwood and sea stacks, after a Pacific Northwest beach ---------- */
+function hash3(x, y, z) { var h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return h - Math.floor(h); }
+function vn3(x, y, z) {
+  var ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  function c(a, b, d) { return hash3(ix + a, iy + b, iz + d); }
+  return lerp(lerp(lerp(c(0, 0, 0), c(1, 0, 0), fx), lerp(c(0, 1, 0), c(1, 1, 0), fx), fy),
+              lerp(lerp(c(0, 0, 1), c(1, 0, 1), fx), lerp(c(0, 1, 1), c(1, 1, 1), fx), fy), fz);
+}
+function fbm3(x, y, z) { return 0.5 * vn3(x, y, z) + 0.27 * vn3(x * 2.1, y * 2.1, z * 2.1) + 0.15 * vn3(x * 4.3, y * 4.3, z * 4.3) + 0.08 * vn3(x * 8.7, y * 8.7, z * 8.7); }
+
+var OBJ_VS = [
+'in vec3 aCol;',
+'in float aWet;',
+'out vec3 vW, vN, vCol;',
+'out float vWet;',
+'void main(){ vW = position; vN = normal; vCol = aCol; vWet = aWet;',
+'  gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.0); }'
+].join('\n');
+var OBJ_FS = [
+NOISE, SKY,
+'in vec3 vW, vN, vCol;',
+'in float vWet;',
+'layout(location = 0) out highp vec4 outColor;',
+'void main(){',
+'  vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;',
+'  vec3 n = normalize(vN);',
+'  vec3 fn = normalize(cross(dFdx(vW), dFdy(vW))); if(dot(fn, n) < 0.0) fn = -fn;',
+'  n = normalize(mix(n, fn, 0.12) + 0.18*(vec3(vn2(vW.xy*5.0), vn2(vW.yz*5.0), vn2(vW.zx*5.0)) - 0.5));',
+'  float g = vn2(vW.xz*2.3 + vW.y*1.7)*0.6 + vn2(vW.zy*7.1 + vW.x*3.0)*0.4;',
+'  vec3 alb = vCol*(0.82 + 0.36*g);',
+   // rocks low on the beach are dark and shiny where the sea keeps them wet
+'  float wet = vWet*(1.0 - smoothstep(0.15, 0.75, vW.y - 0.25*(g - 0.5)));',
+'  alb *= 1.0 - 0.5*wet;',
+'  vec3 C = alb*(uSunCol*max(dot(n, uSun), 0.0)*0.85 + uAmb*(0.50 + 0.45*n.y));',
+'  vec3 H = normalize(uSun + V);',
+'  C += uSunCol*pow(max(dot(n, H), 0.0), 60.0)*0.35*wet;',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0036));',
+'  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
+].join('\n');
+
+var OP = [], ON = [], OC = [], OW = [], OCC = [];
+function addGeo(geo, m, col, wet, colFn) {
+  var g = geo.index ? geo.toNonIndexed() : geo;
+  g.applyMatrix4(m); g.computeVertexNormals();
+  var p = g.attributes.position.array, nn = g.attributes.normal.array, acc = {}, i, k;
+  // smooth shading: average the face normals of every corner that shares a point
+  for (i = 0; i < p.length; i += 3) {
+    k = Math.round(p[i] * 500) + ',' + Math.round(p[i + 1] * 500) + ',' + Math.round(p[i + 2] * 500);
+    var a = acc[k] || (acc[k] = [0, 0, 0]); a[0] += nn[i]; a[1] += nn[i + 1]; a[2] += nn[i + 2];
+  }
+  for (i = 0; i < p.length; i += 3) {
+    var b = acc[Math.round(p[i] * 500) + ',' + Math.round(p[i + 1] * 500) + ',' + Math.round(p[i + 2] * 500)], l = Math.hypot(b[0], b[1], b[2]) || 1;
+    nn[i] = b[0] / l; nn[i + 1] = b[1] / l; nn[i + 2] = b[2] / l;
+  }
+  for (i = 0; i < p.length; i += 3) {
+    OP.push(p[i], p[i + 1], p[i + 2]); ON.push(nn[i], nn[i + 1], nn[i + 2]); OW.push(wet);
+    var c = colFn ? colFn(p[i], p[i + 1], p[i + 2]) : col; OC.push(c[0], c[1], c[2]);
+  }
+}
+function groundAt(x, z) { return hsJS(x, z); }
+// a boulder or a sea stack: a lumpy ball, squashed or stretched, sunk into the sand
+function addRock(x, z, w, h, d, seed, opt) {
+  opt = opt || {};
+  var g = new THREE.IcosahedronGeometry(1, opt.detail || 4), p = g.attributes.position.array;
+  for (var i = 0; i < p.length; i += 3) {
+    var vx = p[i], vy = p[i + 1], vz = p[i + 2];
+    var k = 0.78 + 0.55 * fbm3(vx * 1.4 + seed, vy * 1.4, vz * 1.4 - seed);
+    k += 0.12 * Math.abs(Math.sin(vy * (opt.strata || 3) + 2 * fbm3(vx + seed, vy, vz))); // ledges
+    var y = vy * k;
+    if (opt.flatTop) y = Math.min(y, 0.82);
+    p[i] = vx * k; p[i + 1] = Math.max(y, -0.4); p[i + 2] = vz * k;
+  }
+  var a = hash3(seed, 1, 2) * 6.283, base = groundAt(x, z);
+  var m = new THREE.Matrix4().makeRotationY(a).scale(new THREE.Vector3(w, h, d)).setPosition(x, base + h * (opt.sink === undefined ? 0.15 : opt.sink), z);
+  var c0 = opt.col || [0.37, 0.32, 0.27];
+  addGeo(g, m, null, opt.wet ? 1 : 0, function (px, py, pz) {
+    var t = fbm3(px * 0.7, py * 0.9, pz * 0.7), up = Math.max(0, Math.min(1, (py - base) / (h * 1.6)));
+    return [c0[0] * (0.8 + 0.4 * t) + 0.06 * up, c0[1] * (0.8 + 0.4 * t) + 0.05 * up, c0[2] * (0.8 + 0.4 * t) + 0.03 * up];
+  });
+  if (opt.occ !== false) OCC.push([x, z, Math.max(w, d) * 0.9, h * 1.1]);
+  return base + h * (opt.sink === undefined ? 0.15 : opt.sink);
+}
+// a stand of spruce on top of a sea stack
+function addTrees(x, y, z, rad, n, seed) {
+  for (var i = 0; i < n; i++) {
+    var a = hash3(seed, i, 3) * 6.283, r = Math.sqrt(hash3(i, seed, 5)) * rad, th = 3 + 6 * hash3(i, 7, seed);
+    var tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r, tw = th * (0.2 + 0.06 * hash3(i, 9, seed));
+    var m = new THREE.Matrix4().makeScale(tw, th, tw).setPosition(tx, y + th * 0.5 - 0.4, tz);
+    var gc = 0.06 + 0.04 * hash3(i, 2, seed);
+    addGeo(new THREE.ConeGeometry(1, 1, 7, 1), m, [gc * 0.8, gc * 1.35, gc * 0.95], 0);
+  }
+}
+// a bleached driftwood log lying on the sand, some with their root ball
+function addLog(x, z, len, r, yaw, seed, roots) {
+  var base = groundAt(x, z) + r * 0.75, tilt = (hash3(seed, 4, 4) - 0.5) * 0.12;
+  var q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, Math.PI / 2 + tilt, 'YXZ'));
+  var m = new THREE.Matrix4().compose(new THREE.Vector3(x, base, z), q, new THREE.Vector3(1, len, 1));
+  var tone = 0.40 + 0.10 * hash3(seed, 1, 8);
+  addGeo(new THREE.CylinderGeometry(r * 0.85, r, 1, 14, 6), m, null, 0, function (px, py, pz) {
+    var s = 0.78 + 0.18 * vn3(px * 6, py * 6, pz * 6) + 0.12 * Math.sin((px * Math.sin(yaw) + pz * Math.cos(yaw)) * 60 + 5 * vn3(px, py, pz));
+    return [tone * s, tone * 0.95 * s, tone * 0.88 * s];
+  });
+  var ax = Math.cos(yaw), az = -Math.sin(yaw);
+  for (var k = -1; k <= 1; k++) OCC.push([x + ax * len * 0.33 * k, z + az * len * 0.33 * k, r * 1.1, r * 2.0]);
+  if (roots) {
+    var ex = x - ax * len * 0.5, ez = z - az * len * 0.5, R = r * 3.2;
+    var g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position.array;
+    for (var i = 0; i < p.length; i += 3) {
+      var sp = 0.45 + 0.9 * Math.pow(vn3(p[i] * 3 + seed, p[i + 1] * 3, p[i + 2] * 3), 2.2);
+      p[i] *= sp * 0.5; p[i + 1] *= sp; p[i + 2] *= sp;
+    }
+    var mr = new THREE.Matrix4().compose(new THREE.Vector3(ex, groundAt(ex, ez) + R * 0.55, ez),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(R, R, R));
+    addGeo(g, mr, [tone * 0.62, tone * 0.56, tone * 0.5], 0);
+    OCC.push([ex, ez, R * 0.8, R * 1.4]);
+  }
+}
+(function () {
+  // boulders in and just above the swash
+  addRock(-4.2, 0.6, 1.3, 0.9, 1.0, 1.3, { wet: true });
+  addRock(-2.7, -0.4, 0.7, 0.5, 0.6, 2.9, { wet: true });
+  addRock(-5.6, -1.2, 0.9, 0.6, 0.8, 4.1, { wet: true });
+  addRock(2.3, 4.2, 0.55, 0.35, 0.5, 5.7, { wet: true });
+  addRock(7.5, -2.5, 2.4, 1.8, 2.0, 7.3, { wet: true });
+  addRock(9.0, -1.0, 1.1, 0.8, 1.0, 8.8, { wet: true });
+  addRock(-11, 3.5, 1.6, 1.0, 1.3, 9.9, { wet: true });
+  // a craggy outcrop in the surf off to the left
+  var t1 = addRock(-30, -40, 6, 13, 5, 11.4, { wet: true, flatTop: true, strata: 5, occ: false, sink: 0.05 });
+  addTrees(-30, t1 + 13 * 0.8, -40, 3.5, 7, 3.3);
+  // sea stacks out on the horizon, wooded on top
+  var t2 = addRock(-70, -150, 18, 34, 14, 21.7, { flatTop: true, strata: 6, occ: false, sink: 0.05, detail: 4 });
+  addTrees(-70, t2 + 34 * 0.8, -150, 12, 34, 5.1);
+  var t3 = addRock(-38, -125, 6, 15, 5, 31.2, { strata: 5, occ: false, sink: 0.05 });
+  var t4 = addRock(45, -115, 9, 19, 8, 41.9, { flatTop: true, strata: 5, occ: false, sink: 0.05 });
+  addTrees(45, t4 + 19 * 0.8, -115, 5, 12, 7.7);
+  addRock(80, -210, 14, 26, 12, 52.4, { flatTop: true, strata: 6, occ: false, sink: 0.05 });
+  var t5 = addRock(-130, -240, 20, 30, 16, 61.6, { flatTop: true, strata: 6, occ: false, sink: 0.05 });
+  addTrees(-130, t5 + 30 * 0.8, -240, 14, 30, 9.1);
+  // driftwood piled at the top of the beach
+  addLog(-6.0, 8.2, 9.0, 0.38, 0.25, 1, true);
+  addLog(-3.0, 9.6, 7.0, 0.30, -0.15, 2, false);
+  addLog(1.0, 11.0, 12.0, 0.55, 0.05, 3, true);
+  addLog(5.5, 9.0, 6.0, 0.26, 0.6, 4, false);
+  addLog(-9.5, 11.5, 10.0, 0.45, -0.4, 5, true);
+  addLog(8.5, 12.5, 8.0, 0.40, -0.2, 6, false);
+  addLog(3.0, 13.2, 9.0, 0.35, 0.35, 7, false);
+  addLog(-1.5, 6.6, 3.5, 0.18, 1.2, 8, false);
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(OP), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ON), 3));
+  g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(OC), 3));
+  g.setAttribute('aWet', new THREE.BufferAttribute(new Float32Array(OW), 1));
+  var u = {}; ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure'].forEach(function (n) { u[n] = U[n]; });
+  var objs = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: OBJ_VS, fragmentShader: OBJ_FS, glslVersion: THREE.GLSL3 }));
+  objs.frustumCulled = false; scene.add(objs);
+  // footprints for the shadows and dark contact rings on the sand
+  for (var i = 0; i < OCC_N; i++) { var o = OCC[i] || [0, 0, 0, 0]; U.uOcc.value[i].set(o[0], o[1], o[2], o[3]); }
+  U.uOccN.value = Math.min(OCC.length, OCC_N);
+  occBox();
+})();
+// The sand only runs the shadow loop inside this box (it grows with long low-sun shadows).
+function occBox() {
+  var el = Math.max(U.uSun.value.y, 0.15), sx = -U.uSun.value.x / el, sz = -U.uSun.value.z / el, b = [1e9, 1e9, -1e9, -1e9];
+  OCC.slice(0, OCC_N).forEach(function (o) {
+    var pad = o[2] * 2 + 0.6, ex = o[0] + sx * o[3] * 0.85, ez = o[1] + sz * o[3] * 0.85;
+    b[0] = Math.min(b[0], o[0] - pad, ex - pad); b[1] = Math.min(b[1], o[1] - pad, ez - pad);
+    b[2] = Math.max(b[2], o[0] + pad, ex + pad); b[3] = Math.max(b[3], o[1] + pad, ez + pad);
+  });
+  U.uOccBox.value.set(b[0], b[1], b[2], b[3]);
+}
+(function () {
 })();
 
 /* ---------- seagulls, flying out over the sea ---------- */
@@ -801,7 +1006,7 @@ var GULLS = [
   { cx: 4,   cz: -30, rx: 22, rz: 11, y: 5.6, w: -0.26, s: 1.7 },
   { cx: -7,  cz: -15, rx: 13, rz: 5,  y: 1.9, w: 0.40,  s: 3.1 },
   { cx: 9,   cz: -40, rx: 26, rz: 13, y: 8.5, w: -0.21, s: 4.4 },
-  { cx: -12, cz: -48, rx: 28, rz: 12, y: 11,  w: 0.19,  s: 5.9 }
+  { cx: -12, cz: -48, rx: 28, rz: 12, y: 17,  w: 0.19,  s: 5.9 }
 ];
 (function () {
   var geo = gullGeometry();
@@ -855,12 +1060,15 @@ function setSun(deg) {
   U.uSunCol.value.set(k, k * lerp(0.50, 0.95, s), k * lerp(0.22, 0.84, s));
   var a = lerp(0.55, 0.82, s);
   U.uAmb.value.set(a * lerp(0.50, 0.40, s), a * lerp(0.42, 0.56, s), a * lerp(0.45, 0.82, s));
+  if (typeof occBox === 'function' && OCC.length) occBox();
 }
 
 /* ---------- camera: a small orbit control ---------- */
 function hsJS(x, z) {
   var h = z > 0 ? 1.15 * Math.tanh(z * 0.075 / 1.15) : z * 0.075 / (1 - 0.012 * z);
   h += 0.045 * Math.sin(x * 0.33 + 1.3 * Math.sin(x * 0.071)) * ss(-3, 2.5, z) * (1 - ss(5, 11, z));
+  var lw = 0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z);
+  h += lw * (0.16 * Math.sin(x * 0.41 + 1.7 * Math.sin(z * 0.23)) * Math.sin(z * 0.37 + 0.9 * Math.sin(x * 0.19)) + 0.07 * Math.sin(x * 0.93 + z * 0.61) * Math.sin(z * 0.77 - x * 0.29));
   var du = ss(16, 42, z);
   return h + du * (2.4 + 1.5 * Math.sin(x * 0.045 + 1.0) * Math.sin(x * 0.017 + z * 0.02));
 }
@@ -943,6 +1151,10 @@ function bind(id, fmt, fn) {
 bind('sun', function (v) { return v.toFixed(0) + '°'; }, setSun);
 bind('swell', function (v) { return v.toFixed(2); }, function (v) { U.uSwell.value = v; });
 bind('speed', function (v) { return v === 0 ? 'pause' : v.toFixed(1) + '×'; }, function (v) { speed = v; });
+// Settings: the gear opens one small panel with the views and all the sliders
+function setPanel(open) { $('panel').hidden = !open; $('gear').setAttribute('aria-expanded', open ? 'true' : 'false'); }
+$('gear').addEventListener('click', function () { setPanel($('panel').hidden); });
+window.addEventListener('keydown', function (e) { if (e.key === 'Escape') setPanel(false); });
 window.addEventListener('keydown', function (e) {
   if (e.target && e.target.tagName === 'INPUT' && e.key !== 'h' && e.key !== 'H') return;
   if (e.key === ' ') {
@@ -966,7 +1178,10 @@ var AXES = [
   { v: [0, 0, 1],  c: '#86c23a', th: 0 },
   { v: [0, -1, 0], c: '#3e8ee8', low: true }
 ];
+var gKey = '';
 function drawGizmo() {
+  var e0 = camera.matrixWorld.elements, key = e0[0].toFixed(3) + e0[1].toFixed(3) + e0[2].toFixed(3) + e0[4].toFixed(3) + e0[5].toFixed(3) + e0[6].toFixed(3) + gHover + !!gDrag;
+  if (key === gKey) return; gKey = key;
   var e = camera.matrixWorld.elements, S = gz.clientWidth || 100, c = S / 2, R = S * 0.34, br = S * 0.085;
   gx.setTransform(gz.width / S, 0, 0, gz.width / S, 0, 0);
   gx.clearRect(0, 0, S, S);
@@ -1037,9 +1252,11 @@ function noiseBuffer(ctx, secs, brown) {
   var n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate);
   for (var c = 0; c < 2; c++) {
     var d = b.getChannelData(c), last = 0;
+    var b0 = 0, b1 = 0, b2 = 0;
     for (var i = 0; i < n; i++) {
       var w = Math.random() * 2 - 1;
-      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      else { b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.22; } // pink
     }
   }
   return b;
@@ -1062,7 +1279,7 @@ function startSound() {
     ctx: ctx, out: out, white: white,
     bed: layer(brown, 'lowpass', 520, 0.4),     // the far-off roar of the whole bay
     crash: layer(brown, 'lowpass', 900, 0.7),   // a wave breaking
-    hiss: layer(white, 'bandpass', 3800, 0.55), // the thin sheet of water running up and fizzing back
+    hiss: layer(white, 'lowpass', 1900, 0.4), // the thin sheet of water running up and fizzing back: soft, not a spray can
     nextGull: 4 + Math.random() * 8
   };
   setSoundOn(soundOn);
@@ -1087,7 +1304,7 @@ function surfLevels(t) {
     var c = phi + 6.4;
     if (c > 0) crash += big * (1 - Math.exp(-c * 9)) * Math.exp(-c / 1.1);
     // runs up the beach, then fizzes as it drains back
-    if (phi > -0.5) hiss += big * ss(-0.5, 0.4, phi) * (0.55 * Math.exp(-Math.max(phi, 0) / 1.4) + 0.35 * Math.exp(-Math.pow((phi - 3.6) / 1.8, 2)));
+    if (phi > -0.5 && phi < 7) hiss += big * ss(-0.5, 0.4, phi) * (0.6 * Math.exp(-Math.max(phi, 0) / 0.9) + 0.3 * Math.exp(-Math.pow((phi - 3.4) / 1.1, 2)));
   }
   return { crash: crash, hiss: hiss };
 }
@@ -1124,15 +1341,20 @@ function gullCall(when, pan, vol) {
     t += dur + 0.09 + Math.random() * 0.06;
   }
 }
+var sndAcc = 0;
 function updateSound(t, dt) {
   if (!snd || !soundOn) return;
+  sndAcc += dt; if (sndAcc < 0.05) return; dt = sndAcc; sndAcc = 0;
   var now = snd.ctx.currentTime, run = speed > 0 ? 1 : 0.25;
   // closer to the water, the swash is louder and the far roar is quieter
   var near = 1 - ss(3, 22, cur.r), lv = surfLevels(t), sw = U.uSwell.value;
   snd.bed.g.gain.setTargetAtTime(0.34 + 0.12 * Math.sin(t * 0.21), now, 0.3);
   snd.crash.g.gain.setTargetAtTime(run * sw * lv.crash * (0.95 - 0.3 * near), now, 0.06);
   snd.crash.f.frequency.setTargetAtTime(500 + 700 * Math.min(lv.crash, 1.2), now, 0.08);
-  snd.hiss.g.gain.setTargetAtTime(run * sw * lv.hiss * (0.18 + 0.32 * near), now, 0.06);
+  // bubbles: the wash flutters instead of holding one steady hiss
+  var fizz = 0.35 + 1.3 * Math.pow(Math.random(), 2);
+  snd.hiss.g.gain.setTargetAtTime(run * sw * lv.hiss * (0.10 + 0.20 * near) * fizz, now, 0.035);
+  snd.hiss.f.frequency.setTargetAtTime(1300 + 900 * Math.random(), now, 0.05);
   if (speed > 0) snd.nextGull -= dt;
   if (snd.nextGull <= 0) {
     snd.nextGull = 10 + Math.random() * 22;
