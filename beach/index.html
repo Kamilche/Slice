@@ -35,7 +35,7 @@ canvas.drag{cursor:grabbing}
 #panel{position:fixed;right:128px;top:14px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
   display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
   background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
-#views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#views{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 button{font:500 11px/1 var(--mono);letter-spacing:.03em;color:var(--ink);background:rgba(255,255,255,.07);
   border:1px solid var(--line);border-radius:7px;padding:8px 4px;cursor:pointer}
 button:hover{background:rgba(255,255,255,.16)}
@@ -99,7 +99,8 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
 
 <div id="panel" hidden>
   <div id="views" role="group" aria-label="Camera view">
-    <button type="button" id="v-shore" data-view="shore" aria-pressed="true">Shore</button>
+    <button type="button" id="v-gents" data-view="gents" aria-pressed="true">Gents</button>
+    <button type="button" id="v-shore" data-view="shore" aria-pressed="false">Shore</button>
     <button type="button" id="v-low" data-view="low" aria-pressed="false">Low</button>
     <button type="button" id="v-over" data-view="over" aria-pressed="false">Above</button>
     <button type="button" id="v-sea" data-view="sea" aria-pressed="false">Wide</button>
@@ -113,6 +114,8 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (function () {
 'use strict';
@@ -201,8 +204,10 @@ var SCENE = [
 '  h += 0.045*cuspF(p.x)*smoothstep(-3.0, 2.5, z)*(1.0 - smoothstep(5.0, 11.0, z));',
 '  h += 0.02*(vn1(p.x*0.21 + 3.7) - 0.5)*smoothstep(-6.0, 0.0, z);',
 // broad lumps and hollows, gentle where the waves run and stronger up the beach
-'  float lw = 0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z);',
+'  float lz = abs(z - 12.5 - 0.8*sin(p.x*0.07));',   // distance from the creek lagoon's middle
+'  float lw = (0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z))*smoothstep(2.5, 5.5, lz);',
 '  h += lw*(0.16*sin(p.x*0.41 + 1.7*sin(z*0.23))*sin(z*0.37 + 0.9*sin(p.x*0.19)) + 0.07*sin(p.x*0.93 + z*0.61)*sin(z*0.77 - p.x*0.29));',
+'  h -= 0.9*(1.0 - smoothstep(1.2, 3.6, lz));',
 '  float du = smoothstep(16.0, 42.0, z);',
 '  h += smoothstep(21.0, 33.0, z)*(19.0 + 4.0*sin(p.x*0.05 + 0.7) + 2.0*sin(p.x*0.13));',  // the wooded bluff behind the beach
 '  h += du*(2.4 + 1.5*sin(p.x*0.045 + 1.0)*sin(p.x*0.017 + z*0.02));',
@@ -523,19 +528,35 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '  float wp = lodw(mix(0.03, 0.10, cob), fp);',
    // seen from afar the berm reads as grey-blue stony speckle
 '  alb = mix(alb, vec3(0.36, 0.36, 0.36)*(0.75 + 0.5*vn2(q*9.0)), cob*(1.0 - wp)*0.85);',
-'  if(wp > 0.0){',
+'  if(wp > 0.0 && cob > 0.02){',
+   // packed beach stones: two sizes of irregular cells, each its own grey, rounded at the edges
+'    vec2 wq = q + 0.06*vec2(vn2(q*5.3), vn2(q*5.3 + 17.0));',
+'    vec3 c1 = voro(wq*21.0), c2 = voro(wq*52.0 + 5.0);',
+'    float big = step(0.45, fract(c1.z*7.3 + vn2(q*1.3)));',          // patches of fist-sized stones among pebbles
+'    vec3 c = mix(c2, c1, big);',
+'    float edge = c.y - c.x;',                                          // 0 at the joints, larger inside a stone
+'    float dome = sqrt(smoothstep(0.0, 0.3, edge));',
+'    float id = fract(c.z*91.7);',
+'    vec3 pcol = mix(vec3(0.27, 0.28, 0.30), vec3(0.50, 0.47, 0.42), id);',
+'    pcol = mix(pcol, vec3(0.20, 0.21, 0.23), step(0.82, fract(c.z*13.1)));',
+'    pcol = mix(pcol, vec3(0.66, 0.64, 0.60), step(0.93, fract(c.z*29.3)));',
+'    pcol *= (0.45 + 0.55*dome)*(0.82 + 0.3*(1.0 - smoothstep(0.0, mix(0.55, 0.45, big), c.x)));',   // rounded: lit on the crown, shadowed in the joints
+'    alb = mix(alb, pcol, cob*wp);',
+'    gs += (vec2(vn2(wq*40.0), vn2(wq*40.0 + 9.0)) - 0.5)*0.5*cob*wp*(1.0 - dome);',
+'  }',
+'  if(wp > 0.0 && cob < 0.98){',
 '    vec2 pc = q/0.19; vec2 ci = floor(pc), cf = pc - ci;',
 '    vec2 hh = h22(ci); float hp = h21(ci + 57.0);',
-'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0)) + 0.95*cob){',
-'      float rad = mix(mix(0.035, 0.11, fract(hp*37.7)), mix(0.24, 0.48, fract(hp*37.7)), cob);',
-'      vec2 o = cf - (0.5 + (hh - 0.5)*max(1.0 - 2.2*rad, 0.0));',
+'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0))){',
+'      float rad = mix(0.035, 0.11, fract(hp*37.7));',
+'      vec2 o = cf - (0.22 + 0.56*hh);',
 '      float an = hh.x*6.2831853, ca = cos(an), sa = sin(an);',
-'      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.5*hh.y;',
+'      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.6*hh.y;',
 '      float k = length(orr)/rad;',
-'      float ins = (1.0 - smoothstep(0.82, 1.0, k))*wp;',
-'      vec3 pcol = mix(vec3(0.24, 0.25, 0.27), vec3(0.47, 0.44, 0.39), fract(hp*91.3));',
-'      pcol = mix(pcol, vec3(0.70, 0.69, 0.66), step(0.85, fract(hp*13.1)));',
-'      alb *= mix(1.0, mix(0.70, 0.62, cob) + 0.30*smoothstep(1.0, 1.7, k), wp);',
+'      float ins = (1.0 - smoothstep(0.82, 1.0, k))*wp*(1.0 - cob);',
+'      vec3 pcol = mix(vec3(0.20, 0.19, 0.19), vec3(0.44, 0.37, 0.30), fract(hp*91.3));',
+'      pcol = mix(pcol, vec3(0.78, 0.76, 0.70), step(0.8, fract(hp*13.1)));',
+'      alb *= mix(1.0, 0.70 + 0.30*smoothstep(1.0, 1.7, k), wp*(1.0 - cob));',
 '      alb = mix(alb, pcol, ins);',
 '      gs -= normalize(o + 1e-5)*(k/sqrt(max(1.03 - k*k, 0.06)))*ins*0.8;',
 '    }',
@@ -838,14 +859,33 @@ function addTrees(x, y, z, rad, n, seed) {
   for (var i = 0; i < n; i++) {
     var a = hash3(seed, i, 3) * 6.283, r = Math.sqrt(hash3(i, seed, 5)) * rad, th = 3 + 6 * hash3(i, 7, seed);
     var tx = x + Math.cos(a) * r, tz = z + Math.sin(a) * r, tw = th * (0.2 + 0.06 * hash3(i, 9, seed));
-    var m = new THREE.Matrix4().makeScale(tw, th, tw).setPosition(tx, y + th * 0.5 - 0.4, tz);
-    var gc = 0.06 + 0.04 * hash3(i, 2, seed);
-    addGeo(new THREE.ConeGeometry(1, 1, 7, 1), m, [gc * 0.8, gc * 1.35, gc * 0.95], 0);
+    addSpruce(tx, y - 0.4, tz, th, seed * 31 + i, 5);
+  }
+}
+// A Sitka spruce: a thin trunk carrying tiers of ragged, drooping boughs, sparser toward the top.
+function addSpruce(x, y, z, h, seed, seg) {
+  seg = seg || 8;
+  addGeo(new THREE.CylinderGeometry(0.012 * h + 0.03, 0.03 * h + 0.06, h * 0.96, 5, 1),
+    new THREE.Matrix4().makeTranslation(x, y + h * 0.48, z), [0.16, 0.11, 0.08], 0);
+  var n = 6 + Math.floor(4 * hash3(seed, 1, 1)), gc = 0.05 + 0.035 * hash3(seed, 2, 2);
+  for (var k = 0; k < n; k++) {
+    var t = k / (n - 1), rk = h * 0.24 * Math.pow(1 - 0.88 * t, 1.1) + 0.12, hk = rk * (0.75 + 0.25 * t);
+    var cone = new THREE.ConeGeometry(1, 1, seg, 2, true), p = cone.attributes.position.array;
+    for (var i = 0; i < p.length; i += 3) {
+      if (p[i + 1] > 0.49) continue;                                        // the tip stays on the trunk
+      var ang = Math.round((Math.atan2(p[i + 2], p[i]) + Math.PI) * 100), j = hash3(seed, k, ang);
+      var f = p[i + 1] < -0.49 ? 0.7 + 0.6 * j : 0.85 + 0.2 * j;          // ragged bough tips
+      p[i] *= f; p[i + 2] *= f; p[i + 1] -= (p[i + 1] < -0.49 ? 0.25 * j : 0);  // tips droop
+    }
+    var yk = y + h * (0.2 + 0.78 * t) - hk * 0.35, rot = hash3(seed, k, 9) * 6.283;
+    var m = new THREE.Matrix4().makeRotationY(rot).scale(new THREE.Vector3(rk, hk, rk)).setPosition(x, yk, z);
+    var lit = 0.85 + 0.3 * t;
+    addGeo(cone, m, [gc * 0.75 * lit, gc * 1.3 * lit, gc * 0.85 * lit], 0);
   }
 }
 // a bleached driftwood log lying on the sand, some with their root ball
-function addLog(x, z, len, r, yaw, seed, roots) {
-  var base = groundAt(x, z) + r * 0.75, tilt = (hash3(seed, 4, 4) - 0.5) * 0.12;
+function addLog(x, z, len, r, yaw, seed, roots, y) {
+  var base = (y === undefined ? groundAt(x, z) : y) + r * 0.75, tilt = (hash3(seed, 4, 4) - 0.5) * 0.12;
   var q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, Math.PI / 2 + tilt, 'YXZ'));
   var m = new THREE.Matrix4().compose(new THREE.Vector3(x, base, z), q, new THREE.Vector3(1, len, 1));
   var tone = 0.40 + 0.10 * hash3(seed, 1, 8);
@@ -856,16 +896,24 @@ function addLog(x, z, len, r, yaw, seed, roots) {
   var ax = Math.cos(yaw), az = -Math.sin(yaw);
   for (var k = -1; k <= 1; k++) OCC.push([x + ax * len * 0.33 * k, z + az * len * 0.33 * k, r * 1.1, r * 2.0]);
   if (roots) {
-    var ex = x - ax * len * 0.5, ez = z - az * len * 0.5, R = r * 3.2;
-    var g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position.array;
-    for (var i = 0; i < p.length; i += 3) {
-      var sp = 0.45 + 0.9 * Math.pow(vn3(p[i] * 3 + seed, p[i + 1] * 3, p[i + 2] * 3), 2.2);
-      p[i] *= sp * 0.5; p[i + 1] *= sp; p[i + 2] *= sp;
+    // a root plate: a flared stump with twisted roots fanning out across the log's end
+    var ex = x - ax * len * 0.5, ez = z - az * len * 0.5, R = r * 2.2, cy = groundAt(ex, ez) + R * 0.45;
+    var axis = new THREE.Vector3(-ax, 0, -az), up = new THREE.Vector3(0, 1, 0), side = new THREE.Vector3().crossVectors(axis, up);
+    var hub = new THREE.CylinderGeometry(R * 0.75, r * 1.05, r * 1.1, 11, 1);
+    addGeo(hub, new THREE.Matrix4().compose(new THREE.Vector3(ex - axis.x * r * 0.2, cy, ez - axis.z * r * 0.2),
+      new THREE.Quaternion().setFromUnitVectors(up, axis), new THREE.Vector3(1, 1, 1)), [tone * 0.7, tone * 0.64, tone * 0.57], 0);
+    var h1 = function (v) { return hash3(v, 1.7, 3.3); };
+    var nR = 6 + Math.floor(h1(seed * 3.1) * 4);
+    for (var i = 0; i < nR; i++) {
+      var an = (i + 0.6 * h1(seed + i * 7.7)) / nR * Math.PI * 2, L = R * (0.6 + 0.5 * h1(seed * 1.9 + i)), th = r * (0.32 + 0.22 * h1(seed + i * 3.3));
+      var dir = side.clone().multiplyScalar(Math.cos(an)).addScaledVector(up, Math.sin(an)).addScaledVector(axis, -0.15 + 0.3 * h1(i + seed * 5.1)).normalize();
+      var c = new THREE.Vector3(ex, cy, ez).addScaledVector(dir, L * 0.5 + r * 0.6);
+      if (c.y - Math.abs(dir.y) * L * 0.5 < groundAt(c.x, c.z) - 0.2) continue;   // keep roots out of the ground
+      var rg = new THREE.CylinderGeometry(th * 0.45, th, L, 6, 1);
+      addGeo(rg, new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromUnitVectors(up, dir), new THREE.Vector3(1, 1, 1)),
+        [tone * 0.66, tone * 0.6, tone * 0.54], 0);
     }
-    var mr = new THREE.Matrix4().compose(new THREE.Vector3(ex, groundAt(ex, ez) + R * 0.55, ez),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(R, R, R));
-    addGeo(g, mr, [tone * 0.62, tone * 0.56, tone * 0.5], 0);
-    OCC.push([ex, ez, R * 0.8, R * 1.4]);
+    OCC.push([ex, ez, R * 0.7, R * 1.2]);
   }
 }
 (function () {
@@ -890,23 +938,33 @@ function addLog(x, z, len, r, yaw, seed, roots) {
   var t5 = addRock(-130, -240, 20, 30, 16, 61.6, { flatTop: true, strata: 6, occ: false, sink: 0.05 });
   addTrees(-130, t5 + 30 * 0.8, -240, 14, 30, 9.1);
   // driftwood piled at the top of the beach
-  addLog(-6.0, 8.2, 9.0, 0.38, 0.25, 1, true);
-  addLog(-3.0, 9.6, 7.0, 0.30, -0.15, 2, false);
-  addLog(1.0, 11.0, 12.0, 0.55, 0.05, 3, true);
-  addLog(5.5, 9.0, 6.0, 0.26, 0.6, 4, false);
-  addLog(-9.5, 11.5, 10.0, 0.45, -0.4, 5, true);
-  addLog(8.5, 12.5, 8.0, 0.40, -0.2, 6, false);
-  addLog(3.0, 13.2, 9.0, 0.35, 0.35, 7, false);
-  addLog(-1.5, 6.6, 3.5, 0.18, 1.2, 8, false);
+  addLog(-9.0, 8.4, 9.0, 0.38, 0.25, 1, true);
+  addLog(-6.0, 7.6, 5.0, 0.24, -0.35, 2, false);
+  addLog(-6.5, 12.3, 11.0, 0.45, 1.25, 3, true, 0.45);   // lies across the lagoon, bank to bank
+  addLog(8.5, 8.4, 6.0, 0.26, 0.3, 4, false);
+  addLog(-10.5, 16.4, 10.0, 0.45, -0.2, 5, true);
+  addLog(8.5, 16.6, 8.0, 0.40, -0.1, 6, false);
+  addLog(3.0, 16.2, 9.0, 0.35, 0.15, 7, false);
+  addLog(4.2, 7.0, 3.5, 0.18, 1.2, 8, false);
+  // the great tangle of bleached logs where the beach meets the forest
+  for (var li = 0; li < 70; li++) {
+    var lx = -38 + 76 * hash3(li, 11, 1), lz = 15.6 + 4.2 * hash3(li, 12, 2), layer = Math.floor(3 * hash3(li, 13, 3));
+    var lr = 0.14 + 0.42 * Math.pow(hash3(li, 14, 4), 1.6), ll = 3.5 + 11 * hash3(li, 15, 5);
+    var lyaw = (hash3(li, 16, 6) - 0.5) * (hash3(li, 17, 7) < 0.75 ? 0.7 : 3.0);
+    addLog(lx, lz, ll, lr, lyaw, 100 + li, hash3(li, 18, 8) < 0.15, groundAt(lx, lz) + layer * 0.45 * (0.6 + 0.8 * hash3(li, 19, 9)));
+  }
   addLog(-14, 16.5, 11.0, 0.5, 0.1, 9, true);
   addLog(12, 17.0, 13.0, 0.6, -0.15, 10, true);
-  addLog(-2, 18.0, 10.0, 0.45, 0.3, 11, false);
+  addLog(-2, 18.4, 10.0, 0.45, 0.3, 11, false);
+  // spruce stepping up the bluff face, right behind the log pile
+  for (var tj = 0; tj < 70; tj++) {
+    var fx = -80 + 160 * hash3(tj, 21, 1), fz = 21.2 + 6 * Math.pow(hash3(tj, 22, 2), 0.8), fh = 9 + 14 * hash3(tj, 23, 3);
+    addSpruce(fx, groundAt(fx, fz) - 0.6, fz, fh, tj + 900, 7);
+  }
   // spruce along the top of the bluff
   for (var ti = 0; ti < 140; ti++) {
     var tx = -90 + 180 * hash3(ti, 3, 1) , tz = 27 + 16 * hash3(ti, 5, 2), th = 14 + 16 * hash3(ti, 7, 3), tw = th * 0.17;
-    var mt = new THREE.Matrix4().makeScale(tw, th, tw).setPosition(tx, groundAt(tx, tz) + th * 0.5 - 1, tz);
-    var gc = 0.05 + 0.04 * hash3(ti, 9, 4);
-    addGeo(new THREE.ConeGeometry(1, 1, 6, 1), mt, [gc * 0.8, gc * 1.3, gc * 0.9], 0);
+    addSpruce(tx, groundAt(tx, tz) - 1, tz, th, ti + 500, tz > 36 ? 5 : 8);
   }
   var g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(OP), 3));
@@ -933,6 +991,117 @@ function occBox() {
 }
 (function () {
 })();
+
+/* ---------- the creek lagoon behind the beach: still, tea-dark water ---------- */
+var LAG_LEVEL = 0.55;
+function lagZ(x) { return 12.5 + 0.8 * Math.sin(x * 0.07); }
+var LAG_VS = [
+'in float aDepth;',
+'in float aEdge;',
+'out vec3 vW;',
+'out float vDepth, vEdge;',
+'void main(){ vW = position; vDepth = aDepth; vEdge = aEdge;',
+'  gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.0); }'
+].join('\n');
+var LAG_FS = [
+NOISE, SKY,
+'in vec3 vW;',
+'in float vDepth, vEdge;',
+'layout(location = 0) out highp vec4 outColor;',
+'void main(){',
+'  if(vDepth < 0.0) discard;',
+'  vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;',
+'  vec2 q = vW.xz; float t = uTime;',
+'  vec2 g = (vec2(vn2(q*1.7 + vec2(t*0.08, 0.0)), vn2(q*1.7 + vec2(5.0, t*0.06))) - 0.5)*0.05',
+'         + (vec2(vn2(q*6.0 + vec2(-t*0.2, 1.0)), vn2(q*6.0 + vec2(3.0, t*0.17))) - 0.5)*0.025;',
+'  vec3 n = normalize(vec3(g.x, 1.0, g.y));',
+'  vec3 R = reflect(-V, n); R.y = abs(R.y);',
+'  float fr = 0.02 + 0.98*pow(1.0 - max(dot(n, V), 0.0), 5.0);',
+'  vec3 body = vec3(0.13, 0.075, 0.032)*(uAmb*0.9 + uSunCol*0.25*max(uSun.y, 0.0));',   // creek water stained by the forest
+'  vec3 C = mix(body, skyBase(R)*0.45, fr*0.55);',
+'  C += uSunCol*pow(max(dot(R, uSun), 0.0), 300.0)*2.0;',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0016));',
+'  float a = smoothstep(0.0, 0.05, vDepth)*mix(0.78, 0.99, smoothstep(0.02, 0.25, vDepth))*vEdge;',
+'  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, a); }'
+].join('\n');
+(function () {
+  var NX = 120, NZ = 36, P = [], D = [], E = [], I = [];
+  for (var j = 0; j <= NZ; j++) for (var i = 0; i <= NX; i++) {
+    var x = -45 + 90 * i / NX, v = -4 + 8 * j / NZ, z = lagZ(x) + v;
+    P.push(x, LAG_LEVEL, z); D.push(LAG_LEVEL - hsJS(x, z));
+    E.push(ss(0, 0.12, Math.min(i / NX, 1 - i / NX)) * ss(0, 0.15, Math.min(j / NZ, 1 - j / NZ)));
+  }
+  for (j = 0; j < NZ; j++) for (i = 0; i < NX; i++) { var a = j * (NX + 1) + i; I.push(a, a + NX + 1, a + 1, a + 1, a + NX + 1, a + NX + 2); }
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
+  g.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(D), 1));
+  g.setAttribute('aEdge', new THREE.BufferAttribute(new Float32Array(E), 1));
+  g.setIndex(I);
+  var u = {}; ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCloud'].forEach(function (n) { u[n] = U[n]; });
+  var m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: LAG_VS, fragmentShader: LAG_FS, glslVersion: THREE.GLSL3,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  m.frustumCulled = false; m.renderOrder = 2; scene.add(m);
+})();
+
+/* ---------- three gents: the site's own character models with their idle clip ---------- */
+// Lights for the glTF models only (the beach, water and rocks light themselves in their shaders).
+var sunLight = new THREE.DirectionalLight(0xffffff, 1), skyLight = new THREE.HemisphereLight(0xffffff, 0x554a40, 1);
+scene.add(sunLight); scene.add(sunLight.target); scene.add(skyLight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.42;
+renderer.outputEncoding = THREE.sRGBEncoding;
+function syncLights() {
+  var s = U.uSun.value, c = U.uSunCol.value, a = U.uAmb.value;
+  sunLight.position.set(s.x * 50, s.y * 50, s.z * 50); sunLight.target.position.set(0, 0, 0);
+  sunLight.color.setRGB(c.x, c.y, c.z); sunLight.intensity = 1;
+  skyLight.color.setRGB(a.x * 1.1, a.y * 1.1, a.z * 1.1); skyLight.groundColor.setRGB(a.x * 0.55, a.y * 0.5, a.z * 0.42); skyLight.intensity = 1;
+}
+// [x, z, deep in the water?, yaw, clothes top, clothes bottom, idle phase]
+var GENTS = [
+  { x: -2.4, dz: -3.1, yaw: 0.25, top: [0.18, 0.37, 0.66], bot: [0.35, 0.27, 0.2], ph: 0.0, rate: 1.0 },
+  { x: 0.1, dz: 0.2, yaw: -0.05, top: [0.85, 0.79, 0.64], bot: [0.23, 0.29, 0.37], ph: 2.1, rate: 0.93 },
+  { x: 2.6, dz: -2.8, yaw: -0.3, top: [0.69, 0.23, 0.18], bot: [0.18, 0.18, 0.22], ph: 3.9, rate: 1.07 }
+];
+var gentMixers = [];
+function clothMat(src, top, bot) {
+  var m = src.clone();
+  m.onBeforeCompile = function (sh) {
+    sh.uniforms.uTop = { value: new THREE.Color(top[0], top[1], top[2]) }; sh.uniforms.uBot = { value: new THREE.Color(bot[0], bot[1], bot[2]) };
+    sh.fragmentShader = 'uniform vec3 uTop; uniform vec3 uBot;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      '#ifdef USE_MAP\n vec4 sT = texture2D(map, vUv); vec3 cc = mapTexelToLinear(sT).rgb;\n' +
+      ' if (sT.a < 0.17) cc *= uTop; else if (sT.a < 0.5) cc *= uBot;\n diffuseColor *= vec4(cc, 1.0);\n#endif');
+  };
+  m.customProgramCacheKey = function () { return 'cloth' + top.join() + bot.join(); };
+  return m;
+}
+(function loadGents() {
+  if (!THREE.GLTFLoader || !THREE.SkeletonUtils || TEST && TEST.noGents) return;
+  var base = '../assets/';
+  Promise.all([
+    new Promise(function (res, rej) { new THREE.GLTFLoader().load(base + 'characters/elf_male.glb', res, null, rej); }),
+    fetch(base + 'anims/idle_m.json').then(function (r) { return r.json(); })
+  ]).then(function (got) {
+    var gltf = got[0], clip = THREE.AnimationClip.parse(got[1]);
+    GENTS.forEach(function (gd) {
+      var o = THREE.SkeletonUtils.clone(gltf.scene);
+      o.traverse(function (m) {
+        if (!m.isMesh) return;
+        m.frustumCulled = false;
+        if (/Horns/.test(m.name)) m.visible = false;           // plain folk, no horns
+        if (/_Body$/.test(m.name)) m.material = clothMat(m.material, gd.top, gd.bot);
+      });
+      var z = lagZ(gd.x) + gd.dz;
+      o.position.set(gd.x, hsJS(gd.x, z), z);
+      o.rotation.y = Math.PI + gd.yaw;                          // face the sea
+      scene.add(o);
+      var mx = new THREE.AnimationMixer(o), act = mx.clipAction(clip); act.timeScale = gd.rate; act.play();
+      mx.setTime(gd.ph); gentMixers.push(mx);
+      if (hsJS(gd.x, z) > LAG_LEVEL) OCC.push([gd.x, z, 0.28, 1.8]);  // a soft shadow on the stones
+    });
+    for (var i = 0; i < OCC_N; i++) { var c = OCC[i] || [0, 0, 0, 0]; U.uOcc.value[i].set(c[0], c[1], c[2], c[3]); }
+    U.uOccN.value = Math.min(OCC.length, OCC_N); occBox();
+  }).catch(function (err) { console.warn('gents did not load', err); });
+})();
+function poseGents(dt) { for (var i = 0; i < gentMixers.length; i++) gentMixers[i].update(dt); }
 
 /* ---------- seagulls, flying out over the sea ---------- */
 var GULL_VS = [
@@ -1096,25 +1265,29 @@ function setSun(deg) {
   var g = (U.uAmb.value.x + U.uAmb.value.y + U.uAmb.value.z) / 3;
   U.uAmb.value.lerp(new THREE.Vector3(g, g * 1.02, g * 1.06), cl * 0.5).multiplyScalar(1 + 0.35 * cl);
   if (typeof occBox === 'function' && OCC.length) occBox();
+  if (typeof syncLights === 'function' && sunLight) syncLights();
 }
 
 /* ---------- camera: a small orbit control ---------- */
 function hsJS(x, z) {
   var h = z > 0 ? 1.15 * Math.tanh(z * 0.075 / 1.15) : z * 0.075 / (1 - 0.012 * z);
   h += 0.045 * Math.sin(x * 0.33 + 1.3 * Math.sin(x * 0.071)) * ss(-3, 2.5, z) * (1 - ss(5, 11, z));
-  var lw = 0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z);
+  var lz = Math.abs(z - 12.5 - 0.8 * Math.sin(x * 0.07));
+  var lw = (0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z)) * ss(2.5, 5.5, lz);
   h += lw * (0.16 * Math.sin(x * 0.41 + 1.7 * Math.sin(z * 0.23)) * Math.sin(z * 0.37 + 0.9 * Math.sin(x * 0.19)) + 0.07 * Math.sin(x * 0.93 + z * 0.61) * Math.sin(z * 0.77 - x * 0.29));
+  h -= 0.9 * (1 - ss(1.2, 3.6, lz));
   h += ss(21, 33, z) * (19 + 4 * Math.sin(x * 0.05 + 0.7) + 2 * Math.sin(x * 0.13));
   var du = ss(16, 42, z);
   return h + du * (2.4 + 1.5 * Math.sin(x * 0.045 + 1.0) * Math.sin(x * 0.017 + z * 0.02));
 }
 var VIEWS = {
+  gents: { tx: 0.0, tz: 10.0, r: 7.5, th: Math.PI + 0.25, ph: 1.28 },
   shore: { tx: 0.4, tz: 1.9, r: 7.2, th: 0.62, ph: 1.24 },
   low:   { tx: 1.6, tz: 2.6, r: 2.4, th: 1.05, ph: 1.47 },
   over:  { tx: 0.0, tz: 1.6, r: 5.2, th: 0.0,  ph: 0.10 },
   sea:   { tx: 0.0, tz: -6.0, r: 14, th: 0.25, ph: 1.36 }
 };
-var cur = Object.assign({}, VIEWS.shore), goal = Object.assign({}, VIEWS.shore), easeSlow = 0;
+var cur = Object.assign({}, VIEWS.gents), goal = Object.assign({}, VIEWS.gents), easeSlow = 0;
 function clampGoal() {
   goal.tx = Math.min(Math.max(goal.tx, -9), 9);
   goal.tz = Math.min(Math.max(goal.tz, -8), 10);
@@ -1456,10 +1629,12 @@ function simStep(t) {
   simMesh.material.dispose(); simMesh.material = keep;
 })();
 
+var dtSim = 0;
 function draw(dt) {
   placeCamera(dt);
   drawGizmo();
   placeGulls(T);
+  poseGents(dtSim);
   updateSound(T, dt);
   simStep(T);
   renderer.clear();
@@ -1471,7 +1646,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   var raw = last ? (now - last) / 1000 : 0.016; last = now;
   var dt = Math.min(raw, 0.1);
-  T += dt * speed;
+  T += dt * speed; dtSim = dt * speed;
 
   if (raw < 0.25) { acc += raw; cnt++; best = Math.min(best, raw); }
   if (cnt >= 45) {
