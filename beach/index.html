@@ -106,7 +106,7 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
   </div>
   <div class="row"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button><input id="vol" type="range" min="0" max="100" step="1" value="70" aria-label="Volume"><output id="vol-o" for="vol">70</output></div>
   <div class="row"><span class="ico" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><input id="sun" type="range" min="5" max="70" step="1" value="18" aria-label="Sun height"><output id="sun-o" for="sun">18°</output></div>
-  <div class="row"><span class="ico" title="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17 15.5z"/><path d="M8.5 18.5l-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/></svg></span><input id="cloud" type="range" min="0" max="100" step="1" value="45" aria-label="Clouds"><output id="cloud-o" for="cloud">45</output></div>
+  <div class="row"><span class="ico" title="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17 15.5z"/><path d="M8.5 18.5l-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/></svg></span><input id="cloud" type="range" min="0" max="100" step="1" value="65" aria-label="Clouds"><output id="cloud-o" for="cloud">65</output></div>
   <div class="row"><span class="ico" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></span><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1" aria-label="Swell"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><span class="ico" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></span><input id="speed" type="range" min="0" max="2" step="0.05" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
@@ -204,6 +204,7 @@ var SCENE = [
 '  float lw = 0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z);',
 '  h += lw*(0.16*sin(p.x*0.41 + 1.7*sin(z*0.23))*sin(z*0.37 + 0.9*sin(p.x*0.19)) + 0.07*sin(p.x*0.93 + z*0.61)*sin(z*0.77 - p.x*0.29));',
 '  float du = smoothstep(16.0, 42.0, z);',
+'  h += smoothstep(21.0, 33.0, z)*(19.0 + 4.0*sin(p.x*0.05 + 0.7) + 2.0*sin(p.x*0.13));',  // the wooded bluff behind the beach
 '  h += du*(2.4 + 1.5*sin(p.x*0.045 + 1.0)*sin(p.x*0.017 + z*0.02));',
 '  return h; }',
 // small lumps: smooth where the sea packs the sand, rougher up the dry beach. (height, d/dx, d/dz)
@@ -390,7 +391,7 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 'uniform float uTicks;',
 'in vec3 vW;',
 'layout(location = 0) out highp vec4 outColor;',
-'const vec3 SAND = vec3(0.43, 0.38, 0.32);',
+'const vec3 SAND = vec3(0.40, 0.38, 0.35);',
 'uniform vec4 uOcc[24];',
 'uniform vec4 uOccBox;',
 'uniform int uOccN;',
@@ -510,19 +511,31 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '    glint = step(0.965, gh.x)*wg;',
 '  }',
 '  alb *= tone;',
-'  float wp = lodw(0.03, fp);',
+   // the bluff: bare earth and roots on the steep face, dark spruce canopy above
+'  float bl = smoothstep(19.0, 22.0, q.y);',
+'  if(bl > 0.0){',
+'    float can = smoothstep(24.0, 27.0, q.y + 3.0*vn2(q*0.3));',
+'    vec3 earth = vec3(0.24, 0.20, 0.15)*(0.7 + 0.6*vn2(q*2.0));',
+'    vec3 tree = mix(vec3(0.05, 0.09, 0.05), vec3(0.11, 0.16, 0.08), vn2(q*1.7))*(0.6 + 0.8*vn2(q*6.0));',
+'    alb = mix(alb, mix(earth, tree, can), bl);',
+'  }',
+'  float cob = smoothstep(2.5, 6.0, q.y + 1.5*(vn2(q*0.4) - 0.5))*(1.0 - smoothstep(19.0, 21.0, q.y));',  // the cobble berm: nearly all stones
+'  float wp = lodw(mix(0.03, 0.10, cob), fp);',
+   // seen from afar the berm reads as grey-blue stony speckle
+'  alb = mix(alb, vec3(0.36, 0.36, 0.36)*(0.75 + 0.5*vn2(q*9.0)), cob*(1.0 - wp)*0.85);',
 '  if(wp > 0.0){',
 '    vec2 pc = q/0.19; vec2 ci = floor(pc), cf = pc - ci;',
 '    vec2 hh = h22(ci); float hp = h21(ci + 57.0);',
-'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0)) + 0.32*smoothstep(3.0, 9.0, q.y)){',
-'      vec2 o = cf - (0.22 + 0.56*hh);',
+'    if(hp < 0.05 + 0.30*smoothstep(0.5, 0.85, vn2(q*0.31 + 40.0)) + 0.95*cob){',
+'      float rad = mix(mix(0.035, 0.11, fract(hp*37.7)), mix(0.24, 0.48, fract(hp*37.7)), cob);',
+'      vec2 o = cf - (0.5 + (hh - 0.5)*max(1.0 - 2.2*rad, 0.0));',
 '      float an = hh.x*6.2831853, ca = cos(an), sa = sin(an);',
-'      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.6*hh.y;',
-'      float k = length(orr)/mix(0.035, 0.11, fract(hp*37.7));',
+'      vec2 orr = mat2(ca, -sa, sa, ca)*o; orr.x *= 1.0 + 0.5*hh.y;',
+'      float k = length(orr)/rad;',
 '      float ins = (1.0 - smoothstep(0.82, 1.0, k))*wp;',
-'      vec3 pcol = mix(vec3(0.20, 0.19, 0.19), vec3(0.44, 0.37, 0.30), fract(hp*91.3));',
-'      pcol = mix(pcol, vec3(0.78, 0.76, 0.70), step(0.8, fract(hp*13.1)));',
-'      alb *= mix(1.0, 0.70 + 0.30*smoothstep(1.0, 1.7, k), wp);',
+'      vec3 pcol = mix(vec3(0.24, 0.25, 0.27), vec3(0.47, 0.44, 0.39), fract(hp*91.3));',
+'      pcol = mix(pcol, vec3(0.70, 0.69, 0.66), step(0.85, fract(hp*13.1)));',
+'      alb *= mix(1.0, mix(0.70, 0.62, cob) + 0.30*smoothstep(1.0, 1.7, k), wp);',
 '      alb = mix(alb, pcol, ins);',
 '      gs -= normalize(o + 1e-5)*(k/sqrt(max(1.03 - k*k, 0.06)))*ins*0.8;',
 '    }',
@@ -885,6 +898,16 @@ function addLog(x, z, len, r, yaw, seed, roots) {
   addLog(8.5, 12.5, 8.0, 0.40, -0.2, 6, false);
   addLog(3.0, 13.2, 9.0, 0.35, 0.35, 7, false);
   addLog(-1.5, 6.6, 3.5, 0.18, 1.2, 8, false);
+  addLog(-14, 16.5, 11.0, 0.5, 0.1, 9, true);
+  addLog(12, 17.0, 13.0, 0.6, -0.15, 10, true);
+  addLog(-2, 18.0, 10.0, 0.45, 0.3, 11, false);
+  // spruce along the top of the bluff
+  for (var ti = 0; ti < 140; ti++) {
+    var tx = -90 + 180 * hash3(ti, 3, 1) , tz = 27 + 16 * hash3(ti, 5, 2), th = 14 + 16 * hash3(ti, 7, 3), tw = th * 0.17;
+    var mt = new THREE.Matrix4().makeScale(tw, th, tw).setPosition(tx, groundAt(tx, tz) + th * 0.5 - 1, tz);
+    var gc = 0.05 + 0.04 * hash3(ti, 9, 4);
+    addGeo(new THREE.ConeGeometry(1, 1, 6, 1), mt, [gc * 0.8, gc * 1.3, gc * 0.9], 0);
+  }
   var g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(OP), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ON), 3));
@@ -1081,6 +1104,7 @@ function hsJS(x, z) {
   h += 0.045 * Math.sin(x * 0.33 + 1.3 * Math.sin(x * 0.071)) * ss(-3, 2.5, z) * (1 - ss(5, 11, z));
   var lw = 0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z);
   h += lw * (0.16 * Math.sin(x * 0.41 + 1.7 * Math.sin(z * 0.23)) * Math.sin(z * 0.37 + 0.9 * Math.sin(x * 0.19)) + 0.07 * Math.sin(x * 0.93 + z * 0.61) * Math.sin(z * 0.77 - x * 0.29));
+  h += ss(21, 33, z) * (19 + 4 * Math.sin(x * 0.05 + 0.7) + 2 * Math.sin(x * 0.13));
   var du = ss(16, 42, z);
   return h + du * (2.4 + 1.5 * Math.sin(x * 0.045 + 1.0) * Math.sin(x * 0.017 + z * 0.02));
 }
