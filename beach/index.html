@@ -107,7 +107,7 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
   </div>
   <div class="row"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button><input id="vol" type="range" min="0" max="100" step="1" value="70" aria-label="Volume"><output id="vol-o" for="vol">70</output></div>
   <div class="row"><span class="ico" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><input id="sun" type="range" min="5" max="70" step="1" value="18" aria-label="Sun height"><output id="sun-o" for="sun">18°</output></div>
-  <div class="row"><span class="ico" title="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17 15.5z"/><path d="M8.5 18.5l-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/></svg></span><input id="cloud" type="range" min="0" max="100" step="1" value="65" aria-label="Clouds"><output id="cloud-o" for="cloud">65</output></div>
+  <div class="row"><span class="ico" title="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17 15.5z"/><path d="M8.5 18.5l-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/></svg></span><input id="cloud" type="range" min="0" max="100" step="1" value="85" aria-label="Clouds"><output id="cloud-o" for="cloud">85</output></div>
   <div class="row"><span class="ico" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></span><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1" aria-label="Swell"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><span class="ico" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></span><input id="speed" type="range" min="0" max="2" step="0.05" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
@@ -205,11 +205,12 @@ var SCENE = [
 '  h += 0.02*(vn1(p.x*0.21 + 3.7) - 0.5)*smoothstep(-6.0, 0.0, z);',
 // broad lumps and hollows, gentle where the waves run and stronger up the beach
 '  float lz = abs(z - 12.5 - 0.8*sin(p.x*0.07));',   // distance from the creek lagoon's middle
-'  float lw = (0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z))*smoothstep(2.5, 5.5, lz);',
+'  float lW = 2.4 + 3.2*exp(-pow((p.x - 12.0)/9.0, 2.0));',   // the creek widens into a still pool
+'  float lw = (0.35*smoothstep(-2.0, 2.0, z) + 0.65*smoothstep(3.0, 8.0, z))*smoothstep(lW + 0.3, lW + 3.0, lz);',
 '  h += lw*(0.16*sin(p.x*0.41 + 1.7*sin(z*0.23))*sin(z*0.37 + 0.9*sin(p.x*0.19)) + 0.07*sin(p.x*0.93 + z*0.61)*sin(z*0.77 - p.x*0.29));',
-'  h -= 0.9*(1.0 - smoothstep(1.2, 3.6, lz));',
+'  h -= 1.0*(1.0 - smoothstep(lW - 1.4, lW + 0.9, lz));',
 '  float du = smoothstep(16.0, 42.0, z);',
-'  h += smoothstep(21.0, 33.0, z)*(19.0 + 4.0*sin(p.x*0.05 + 0.7) + 2.0*sin(p.x*0.13));',  // the wooded bluff behind the beach
+'  h += smoothstep(20.0, 30.0, z)*(5.5 + 1.5*sin(p.x*0.05 + 0.7) + 1.0*sin(p.x*0.13));',  // the low wooded rise behind the beach
 '  h += du*(2.4 + 1.5*sin(p.x*0.045 + 1.0)*sin(p.x*0.017 + z*0.02));',
 '  return h; }',
 // small lumps: smooth where the sea packs the sand, rougher up the dry beach. (height, d/dx, d/dz)
@@ -520,14 +521,14 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '  float bl = smoothstep(19.0, 22.0, q.y);',
 '  if(bl > 0.0){',
 '    float can = smoothstep(24.0, 27.0, q.y + 3.0*vn2(q*0.3));',
-'    vec3 earth = vec3(0.24, 0.20, 0.15)*(0.7 + 0.6*vn2(q*2.0));',
+'    vec3 earth = mix(vec3(0.07, 0.11, 0.05), vec3(0.20, 0.17, 0.12), smoothstep(0.6, 0.9, vn2(q*1.3)))*(0.7 + 0.6*vn2(q*4.0));',
 '    vec3 tree = mix(vec3(0.05, 0.09, 0.05), vec3(0.11, 0.16, 0.08), vn2(q*1.7))*(0.6 + 0.8*vn2(q*6.0));',
 '    alb = mix(alb, mix(earth, tree, can), bl);',
 '  }',
 '  float cob = smoothstep(2.5, 6.0, q.y + 1.5*(vn2(q*0.4) - 0.5))*(1.0 - smoothstep(19.0, 21.0, q.y));',  // the cobble berm: nearly all stones
 '  float wp = lodw(mix(0.03, 0.10, cob), fp);',
    // seen from afar the berm reads as grey-blue stony speckle
-'  alb = mix(alb, vec3(0.36, 0.36, 0.36)*(0.75 + 0.5*vn2(q*9.0)), cob*(1.0 - wp)*0.85);',
+'  alb = mix(alb, vec3(0.42, 0.42, 0.41)*(0.8 + 0.4*vn2(q*9.0)), cob*(1.0 - wp)*0.85);',
 '  if(wp > 0.0 && cob > 0.02){',
    // packed beach stones: two sizes of irregular cells, each its own grey, rounded at the edges
 '    vec2 wq = q + 0.06*vec2(vn2(q*5.3), vn2(q*5.3 + 17.0));',
@@ -537,7 +538,7 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '    float edge = c.y - c.x;',                                          // 0 at the joints, larger inside a stone
 '    float dome = sqrt(smoothstep(0.0, 0.3, edge));',
 '    float id = fract(c.z*91.7);',
-'    vec3 pcol = mix(vec3(0.27, 0.28, 0.30), vec3(0.50, 0.47, 0.42), id);',
+'    vec3 pcol = mix(vec3(0.31, 0.32, 0.33), vec3(0.56, 0.54, 0.50), id);',
 '    pcol = mix(pcol, vec3(0.20, 0.21, 0.23), step(0.82, fract(c.z*13.1)));',
 '    pcol = mix(pcol, vec3(0.66, 0.64, 0.60), step(0.93, fract(c.z*29.3)));',
 '    pcol *= (0.45 + 0.55*dome)*(0.82 + 0.3*(1.0 - smoothstep(0.0, mix(0.55, 0.45, big), c.x)));',   // rounded: lit on the crown, shadowed in the joints
@@ -646,7 +647,7 @@ NOISE, SCENE, FOAM, BUBBLES, SKY,
 '    }',
 '  }',
 
-'  C = mix(C, skyBase(normalize(vec3(-V.x, 0.02, -V.z))), 1.0 - exp(-dist*0.0016));',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, 0.02, -V.z))), 1.0 - exp(-dist*(0.0016 + 0.0045*uCloud)));',
 '  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
 ].join('\n');
 
@@ -808,7 +809,7 @@ NOISE, SKY,
 '  vec3 C = alb*(uSunCol*max(dot(n, uSun), 0.0)*0.85 + uAmb*(0.50 + 0.45*n.y));',
 '  vec3 H = normalize(uSun + V);',
 '  C += uSunCol*pow(max(dot(n, H), 0.0), 60.0)*0.35*wet;',
-'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0036));',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*(0.0036 + 0.0045*uCloud)));',
 '  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
 ].join('\n');
 
@@ -867,7 +868,7 @@ function addSpruce(x, y, z, h, seed, seg) {
   seg = seg || 8;
   addGeo(new THREE.CylinderGeometry(0.012 * h + 0.03, 0.03 * h + 0.06, h * 0.96, 5, 1),
     new THREE.Matrix4().makeTranslation(x, y + h * 0.48, z), [0.16, 0.11, 0.08], 0);
-  var n = 6 + Math.floor(4 * hash3(seed, 1, 1)), gc = 0.05 + 0.035 * hash3(seed, 2, 2);
+  var n = 7 + Math.floor(4 * hash3(seed, 1, 1)), gc = 0.03 + 0.025 * hash3(seed, 2, 2);
   for (var k = 0; k < n; k++) {
     var t = k / (n - 1), rk = h * 0.24 * Math.pow(1 - 0.88 * t, 1.1) + 0.12, hk = rk * (0.75 + 0.25 * t);
     var cone = new THREE.ConeGeometry(1, 1, seg, 2, true), p = cone.attributes.position.array;
@@ -880,7 +881,7 @@ function addSpruce(x, y, z, h, seed, seg) {
     var yk = y + h * (0.2 + 0.78 * t) - hk * 0.35, rot = hash3(seed, k, 9) * 6.283;
     var m = new THREE.Matrix4().makeRotationY(rot).scale(new THREE.Vector3(rk, hk, rk)).setPosition(x, yk, z);
     var lit = 0.85 + 0.3 * t;
-    addGeo(cone, m, [gc * 0.75 * lit, gc * 1.3 * lit, gc * 0.85 * lit], 0);
+    addGeo(cone, m, [gc * 0.7 * lit, gc * 1.3 * lit, gc * 0.7 * lit], 0);
   }
 }
 // a bleached driftwood log lying on the sand, some with their root ball
@@ -957,14 +958,22 @@ function addLog(x, z, len, r, yaw, seed, roots, y) {
   addLog(12, 17.0, 13.0, 0.6, -0.15, 10, true);
   addLog(-2, 18.4, 10.0, 0.45, 0.3, 11, false);
   // spruce stepping up the bluff face, right behind the log pile
-  for (var tj = 0; tj < 70; tj++) {
-    var fx = -80 + 160 * hash3(tj, 21, 1), fz = 21.2 + 6 * Math.pow(hash3(tj, 22, 2), 0.8), fh = 9 + 14 * hash3(tj, 23, 3);
+  for (var tj = 0; tj < 90; tj++) {
+    var fx = -80 + 160 * hash3(tj, 21, 1), fz = 21.0 + 5 * Math.pow(hash3(tj, 22, 2), 0.8), fh = 8 + 16 * hash3(tj, 23, 3);
     addSpruce(fx, groundAt(fx, fz) - 0.6, fz, fh, tj + 900, 7);
   }
   // spruce along the top of the bluff
-  for (var ti = 0; ti < 140; ti++) {
-    var tx = -90 + 180 * hash3(ti, 3, 1) , tz = 27 + 16 * hash3(ti, 5, 2), th = 14 + 16 * hash3(ti, 7, 3), tw = th * 0.17;
-    addSpruce(tx, groundAt(tx, tz) - 1, tz, th, ti + 500, tz > 36 ? 5 : 8);
+  for (var ti = 0; ti < 240; ti++) {
+    var tx = -90 + 180 * hash3(ti, 3, 1) , tz = 25 + 28 * hash3(ti, 5, 2), th = 20 + 16 * hash3(ti, 7, 3);
+    addSpruce(tx, groundAt(tx, tz) - 1, tz, th, ti + 500, tz > 34 ? 5 : 7);
+  }
+  // salal and young spruce in a dense band along the forest's foot
+  for (var si = 0; si < 140; si++) {
+    var sx = -80 + 160 * hash3(si, 31, 1), sz = 19.5 + 4.5 * hash3(si, 32, 2), sr = 0.9 + 1.6 * hash3(si, 33, 3);
+    var sg = new THREE.IcosahedronGeometry(1, 1), sp = sg.attributes.position.array;
+    for (var k2 = 0; k2 < sp.length; k2 += 3) { var f2 = 0.75 + 0.5 * vn3(sp[k2] * 2 + si, sp[k2 + 1] * 2, sp[k2 + 2] * 2); sp[k2] *= f2; sp[k2 + 1] *= f2; sp[k2 + 2] *= f2; }
+    var sc = 0.05 + 0.04 * hash3(si, 34, 4);
+    addGeo(sg, new THREE.Matrix4().makeScale(sr * 1.4, sr * 0.8, sr).setPosition(sx, groundAt(sx, sz) + sr * 0.35, sz), [sc * 0.8, sc * 1.35, sc * 0.7], 0);
   }
   var g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(OP), 3));
@@ -995,6 +1004,7 @@ function occBox() {
 /* ---------- the creek lagoon behind the beach: still, tea-dark water ---------- */
 var LAG_LEVEL = 0.55;
 function lagZ(x) { return 12.5 + 0.8 * Math.sin(x * 0.07); }
+function lagW(x) { return 2.4 + 3.2 * Math.exp(-Math.pow((x - 12) / 9, 2)); }   // half-width: the creek opens into a pool
 var LAG_VS = [
 'in float aDepth;',
 'in float aEdge;',
@@ -1014,20 +1024,26 @@ NOISE, SKY,
 '  vec2 q = vW.xz; float t = uTime;',
 '  vec2 g = (vec2(vn2(q*1.7 + vec2(t*0.08, 0.0)), vn2(q*1.7 + vec2(5.0, t*0.06))) - 0.5)*0.05',
 '         + (vec2(vn2(q*6.0 + vec2(-t*0.2, 1.0)), vn2(q*6.0 + vec2(3.0, t*0.17))) - 0.5)*0.025;',
+'  g *= 0.35;',
 '  vec3 n = normalize(vec3(g.x, 1.0, g.y));',
 '  vec3 R = reflect(-V, n); R.y = abs(R.y);',
 '  float fr = 0.02 + 0.98*pow(1.0 - max(dot(n, V), 0.0), 5.0);',
-'  vec3 body = vec3(0.13, 0.075, 0.032)*(uAmb*0.9 + uSunCol*0.25*max(uSun.y, 0.0));',   // creek water stained by the forest
-'  vec3 C = mix(body, skyBase(R)*0.45, fr*0.55);',
+'  vec3 body = vec3(0.09, 0.052, 0.022)*(uAmb*0.9 + uSunCol*0.25*max(uSun.y, 0.0));',   // creek water stained by the forest
+   // the still pool mirrors the dark forest standing along its far side
+'  float fd = max(28.0 - vW.z, 4.0)/max(R.z, 0.05), top = (32.0 + 4.0*vn2(vec2(vW.x + R.x*fd, 0.0)*0.35) - vW.y)/fd;',
+'  float inF = step(0.0, R.z)*(1.0 - smoothstep(top - 0.02, top + 0.02, R.y));',
+'  vec3 refl = mix(skyBase(R), vec3(0.030, 0.045, 0.032)*(uAmb*1.2), inF);',
+'  refl = mix(refl, skyBase(vec3(R.x, 0.02, R.z)), inF*(1.0 - exp(-fd*(0.0016 + 0.0045*uCloud))));',
+'  vec3 C = mix(body, refl*0.8, min(fr*0.7 + 0.12, 1.0));',
 '  C += uSunCol*pow(max(dot(R, uSun), 0.0), 300.0)*2.0;',
-'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0016));',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*(0.0016 + 0.0045*uCloud)));',
 '  float a = smoothstep(0.0, 0.05, vDepth)*mix(0.78, 0.99, smoothstep(0.02, 0.25, vDepth))*vEdge;',
 '  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, a); }'
 ].join('\n');
 (function () {
   var NX = 120, NZ = 36, P = [], D = [], E = [], I = [];
   for (var j = 0; j <= NZ; j++) for (var i = 0; i <= NX; i++) {
-    var x = -45 + 90 * i / NX, v = -4 + 8 * j / NZ, z = lagZ(x) + v;
+    var x = -45 + 90 * i / NX, v = (-1 + 2 * j / NZ) * (lagW(x) + 1.4), z = lagZ(x) + v;
     P.push(x, LAG_LEVEL, z); D.push(LAG_LEVEL - hsJS(x, z));
     E.push(ss(0, 0.12, Math.min(i / NX, 1 - i / NX)) * ss(0, 0.15, Math.min(j / NZ, 1 - j / NZ)));
   }
@@ -1057,9 +1073,9 @@ function syncLights() {
 }
 // [x, z, deep in the water?, yaw, clothes top, clothes bottom, idle phase]
 var GENTS = [
-  { x: -2.4, dz: -3.1, yaw: 0.25, top: [0.18, 0.37, 0.66], bot: [0.35, 0.27, 0.2], ph: 0.0, rate: 1.0 },
+  { x: -2.4, dz: -1.3, yaw: 0.25, top: [0.18, 0.37, 0.66], bot: [0.35, 0.27, 0.2], ph: 0.0, rate: 1.0 },
   { x: 0.1, dz: 0.2, yaw: -0.05, top: [0.85, 0.79, 0.64], bot: [0.23, 0.29, 0.37], ph: 2.1, rate: 0.93 },
-  { x: 2.6, dz: -2.8, yaw: -0.3, top: [0.69, 0.23, 0.18], bot: [0.18, 0.18, 0.22], ph: 3.9, rate: 1.07 }
+  { x: 2.6, dz: -1.1, yaw: -0.3, top: [0.69, 0.23, 0.18], bot: [0.18, 0.18, 0.22], ph: 3.9, rate: 1.07 }
 ];
 var gentMixers = [];
 function clothMat(src, top, bot) {
@@ -1089,7 +1105,7 @@ function clothMat(src, top, bot) {
         if (/Horns/.test(m.name)) m.visible = false;           // plain folk, no horns
         if (/_Body$/.test(m.name)) m.material = clothMat(m.material, gd.top, gd.bot);
       });
-      var z = lagZ(gd.x) + gd.dz;
+      var z = lagZ(gd.x) + (gd.dz < 0 ? gd.dz - lagW(gd.x) : gd.dz);
       o.position.set(gd.x, hsJS(gd.x, z), z);
       o.rotation.y = Math.PI + gd.yaw;                          // face the sea
       scene.add(o);
@@ -1136,7 +1152,7 @@ NOISE, SKY,
 '  vec3 C = alb*(uSunCol*max(nl, 0.0)*0.75 + uAmb*(0.80 + 0.35*n.y));',
    // thin feathers glow a little with the sun behind them
 '  C += alb*uSunCol*0.22*max(-nl, 0.0)*step(0.5, vPart)*step(vPart, 1.5);',
-'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0016));',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*(0.0016 + 0.0045*uCloud)));',
 '  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
 ].join('\n');
 
@@ -1263,7 +1279,7 @@ function setSun(deg) {
   U.uAmb.value.set(a * lerp(0.50, 0.40, s), a * lerp(0.42, 0.56, s), a * lerp(0.45, 0.82, s));
   // under cloud the light comes from the whole sky: softer, greyer, a bit brighter in the shade
   var g = (U.uAmb.value.x + U.uAmb.value.y + U.uAmb.value.z) / 3;
-  U.uAmb.value.lerp(new THREE.Vector3(g, g * 1.02, g * 1.06), cl * 0.5).multiplyScalar(1 + 0.35 * cl);
+  U.uAmb.value.lerp(new THREE.Vector3(g, g * 1.02, g * 1.06), cl * 0.5).multiplyScalar(1 + 0.15 * cl);
   if (typeof occBox === 'function' && OCC.length) occBox();
   if (typeof syncLights === 'function' && sunLight) syncLights();
 }
@@ -1273,10 +1289,10 @@ function hsJS(x, z) {
   var h = z > 0 ? 1.15 * Math.tanh(z * 0.075 / 1.15) : z * 0.075 / (1 - 0.012 * z);
   h += 0.045 * Math.sin(x * 0.33 + 1.3 * Math.sin(x * 0.071)) * ss(-3, 2.5, z) * (1 - ss(5, 11, z));
   var lz = Math.abs(z - 12.5 - 0.8 * Math.sin(x * 0.07));
-  var lw = (0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z)) * ss(2.5, 5.5, lz);
+  var lW = lagW(x), lw = (0.35 * ss(-2, 2, z) + 0.65 * ss(3, 8, z)) * ss(lW + 0.3, lW + 3.0, lz);
   h += lw * (0.16 * Math.sin(x * 0.41 + 1.7 * Math.sin(z * 0.23)) * Math.sin(z * 0.37 + 0.9 * Math.sin(x * 0.19)) + 0.07 * Math.sin(x * 0.93 + z * 0.61) * Math.sin(z * 0.77 - x * 0.29));
-  h -= 0.9 * (1 - ss(1.2, 3.6, lz));
-  h += ss(21, 33, z) * (19 + 4 * Math.sin(x * 0.05 + 0.7) + 2 * Math.sin(x * 0.13));
+  h -= 1.0 * (1 - ss(lW - 1.4, lW + 0.9, lz));
+  h += ss(20, 30, z) * (5.5 + 1.5 * Math.sin(x * 0.05 + 0.7) + 1.0 * Math.sin(x * 0.13));
   var du = ss(16, 42, z);
   return h + du * (2.4 + 1.5 * Math.sin(x * 0.045 + 1.0) * Math.sin(x * 0.017 + z * 0.02));
 }
