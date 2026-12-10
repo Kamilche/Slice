@@ -101,6 +101,7 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
   <div class="row"><label for="sun">Sun</label><input id="sun" type="range" min="5" max="70" step="1" value="18"><output id="sun-o" for="sun">18°</output></div>
   <div class="row"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div>
+  <div class="row"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="1" value="70"><output id="vol-o" for="vol">70</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
 </div>
 
@@ -1029,8 +1030,9 @@ dragHandle($('npan'), function (dx, dy) { pan(dx * 1.5, dy * 1.5); });
 
 /* ---------- sound: surf timed to the waves on screen, and now and then a gull ---------- */
 // Browsers only allow sound after the visitor touches the page, so it starts on the first click or key.
-var AC = window.AudioContext || window.webkitAudioContext, snd = null, soundOn = true;
+var AC = window.AudioContext || window.webkitAudioContext, snd = null, soundOn = true, volume = 0.7;
 try { soundOn = localStorage.getItem('shore-sound') !== 'off'; } catch (err) {}
+try { var sv = localStorage.getItem('shore-volume'); if (sv !== null && isFinite(+sv)) { volume = Math.min(Math.max(+sv, 0), 100) / 100; $('vol').value = Math.round(volume * 100); } } catch (err) {}
 function noiseBuffer(ctx, secs, brown) {
   var n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate);
   for (var c = 0; c < 2; c++) {
@@ -1065,6 +1067,7 @@ function startSound() {
   };
   setSoundOn(soundOn);
 }
+function outGain() { return 1.45 * volume * volume; } // squared so the slider feels even
 function setSoundOn(on) {
   soundOn = on;
   try { localStorage.setItem('shore-sound', on ? 'on' : 'off'); } catch (err) {}
@@ -1073,7 +1076,7 @@ function setSoundOn(on) {
   if (b) { b.setAttribute('aria-pressed', live ? 'true' : 'false'); b.title = live ? 'Sound on (M)' : 'Sound off (M)'; }
   if (!snd) return;
   if (on && snd.ctx.state === 'suspended') snd.ctx.resume();
-  snd.out.gain.setTargetAtTime(on ? 1.0 : 0, snd.ctx.currentTime, 0.25);
+  snd.out.gain.setTargetAtTime(on ? outGain() : 0, snd.ctx.currentTime, 0.25);
 }
 // Loudness of the surf at sim time t, following the same 6.6 s wave clock as the shader.
 function surfLevels(t) {
@@ -1155,6 +1158,13 @@ document.addEventListener('visibilitychange', function () {
   if (document.hidden) snd.ctx.suspend(); else if (soundOn) snd.ctx.resume();
 });
 setSoundOn(soundOn);
+bind('vol', function (v) { return v.toFixed(0); }, function (v) {
+  volume = v / 100;
+  try { localStorage.setItem('shore-volume', String(v)); } catch (err) {}
+  if (snd && soundOn) snd.out.gain.setTargetAtTime(outGain(), snd.ctx.currentTime, 0.05);
+});
+// moving the volume slider counts as asking for sound
+$('vol').addEventListener('input', function () { if (!snd || !soundOn) { startSound(); if (!soundOn) setSoundOn(true); } });
 
 /* ---------- size, with the render scale backing off if frames run slow ---------- */
 var maxScale = Math.min(window.devicePixelRatio || 1, 2), scale = maxScale, cap = maxScale;
