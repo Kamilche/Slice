@@ -950,6 +950,7 @@ function addLog(x, z, len, r, yaw, seed, roots, y) {
   addLog(4.2, 7.0, 3.5, 0.18, 1.2, 8, false);
   // the great tangle of bleached logs where the beach meets the forest
   for (var li = 0; li < 70; li++) {
+    if (li === 58) continue;                                    // keep the middle of the view clear
     var lx = -38 + 76 * hash3(li, 11, 1), lz = 15.6 + 4.2 * hash3(li, 12, 2), layer = Math.floor(3 * hash3(li, 13, 3));
     var lr = 0.14 + 0.42 * Math.pow(hash3(li, 14, 4), 1.6), ll = 3.5 + 11 * hash3(li, 15, 5);
     var lyaw = (hash3(li, 16, 6) - 0.5) * (hash3(li, 17, 7) < 0.75 ? 0.7 : 3.0);
