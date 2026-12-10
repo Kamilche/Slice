@@ -32,7 +32,7 @@ canvas.drag{cursor:grabbing}
 #title a{pointer-events:auto;display:inline-block;margin-top:10px;color:var(--ink-dim);text-decoration:none;font-size:11px;letter-spacing:.06em}
 #title a:hover{color:var(--sun)}
 
-#panel{position:fixed;right:16px;bottom:16px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
+#panel{position:fixed;right:128px;top:14px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
   display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
   background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
 #views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -41,7 +41,7 @@ button{font:500 11px/1 var(--mono);letter-spacing:.03em;color:var(--ink);backgro
 button:hover{background:rgba(255,255,255,.16)}
 button[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
 button:focus-visible,input:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
-.row{display:grid;grid-template-columns:52px 1fr 44px;align-items:center;gap:10px}
+.row{display:grid;grid-template-columns:30px 1fr 44px;align-items:center;gap:10px}
 .row label{color:var(--ink-dim);letter-spacing:.04em}
 .row output{text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;margin:0;background:transparent;cursor:pointer}
@@ -56,23 +56,15 @@ body.bare #title,body.bare #panel,body.bare #nav{display:none}
 /* camera gizmo, top right: drag the ball to orbit, click an axis to look along it */
 #nav{position:fixed;right:16px;top:14px;z-index:3;display:flex;flex-direction:column;gap:10px;align-items:center}
 #navbtns{display:flex;flex-direction:column;gap:7px;align-items:center}
-#settings{display:flex;flex-direction:column;gap:7px;align-items:center}
-#settings[hidden]{display:none}
 #gear[aria-expanded="true"]{background:rgba(255,255,255,.24)}
 #gear svg{stroke-width:1.5}
 button.round{width:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center;
   background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #nzoom,#npan{cursor:ns-resize;touch-action:none}
-.pop{position:relative}
-.pop .slide{position:absolute;right:42px;top:50%;transform:translateY(-50%);display:none;align-items:center;gap:8px;
-  padding:5px 12px;border:1px solid var(--line);border-radius:16px;background:var(--glass);white-space:nowrap;
-  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
-.pop.open .slide{display:flex}
-.pop .slide label{color:var(--ink-dim);letter-spacing:.04em}
-.pop .slide input{width:140px}
-.pop .slide output{min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
-button.round[aria-expanded="true"]{background:rgba(255,255,255,.24)}
+.ico{display:grid;place-items:center;width:30px;height:30px;color:var(--ink-dim)}
+.ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#panel button.round{width:30px;height:30px}
 #npan{cursor:move}
 #snd[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
 #snd[aria-pressed="true"] .mute{display:none}
@@ -81,7 +73,7 @@ button.round[aria-expanded="true"]{background:rgba(255,255,255,.24)}
 @media (max-width:640px){
   #title h1{font-size:24px}
   #title p{display:none}
-  #panel{bottom:16px;left:16px;right:16px;width:auto}
+  #panel{top:auto;bottom:16px;left:16px;right:16px;width:auto}
   #gizmo{width:84px;height:84px}
 }
 </style>
@@ -101,17 +93,7 @@ button.round[aria-expanded="true"]{background:rgba(255,255,255,.24)}
   <div id="navbtns">
     <button type="button" class="round" id="nzoom" aria-label="Zoom: drag up or down" title="Drag to zoom"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
     <button type="button" class="round" id="npan" aria-label="Move: drag" title="Drag to move along the beach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
-    <button type="button" class="round" id="gear" aria-expanded="false" aria-controls="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-.9 2.6 1.7 2.2-2.2 1.7.9 2.6-2.6 1-.6 2.7-2.7-.7L12 21.2l-1.6-2.3-2.7.7-.6-2.7-2.6-1 .9-2.6L3.2 12l2.2-1.7-.9-2.6 2.6-1 .6-2.7 2.7.7z"/></svg></button>
-    <div id="settings" hidden>
-    <div class="pop own"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button>
-      <div class="slide"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="1" value="70"><output id="vol-o" for="vol">70</output></div></div>
-    <div class="pop"><button type="button" class="round" id="b-sun" aria-expanded="false" aria-label="Sun height" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></button>
-      <div class="slide"><label for="sun">Sun</label><input id="sun" type="range" min="5" max="70" step="1" value="18"><output id="sun-o" for="sun">18°</output></div></div>
-    <div class="pop"><button type="button" class="round" id="b-swell" aria-expanded="false" aria-label="Swell" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></button>
-      <div class="slide"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div></div>
-    <div class="pop"><button type="button" class="round" id="b-speed" aria-expanded="false" aria-label="Speed" title="Speed (space pauses)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></button>
-      <div class="slide"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div></div>
-    </div>
+    <button type="button" class="round" id="gear" aria-expanded="false" aria-controls="panel" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-.9 2.6 1.7 2.2-2.2 1.7.9 2.6-2.6 1-.6 2.7-2.7-.7L12 21.2l-1.6-2.3-2.7.7-.6-2.7-2.6-1 .9-2.6L3.2 12l2.2-1.7-.9-2.6 2.6-1 .6-2.7 2.7.7z"/></svg></button>
   </div>
 </div>
 
@@ -122,6 +104,10 @@ button.round[aria-expanded="true"]{background:rgba(255,255,255,.24)}
     <button type="button" id="v-over" data-view="over" aria-pressed="false">Above</button>
     <button type="button" id="v-sea" data-view="sea" aria-pressed="false">Wide</button>
   </div>
+  <div class="row"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button><input id="vol" type="range" min="0" max="100" step="1" value="70" aria-label="Volume"><output id="vol-o" for="vol">70</output></div>
+  <div class="row"><span class="ico" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><input id="sun" type="range" min="5" max="70" step="1" value="18" aria-label="Sun height"><output id="sun-o" for="sun">18°</output></div>
+  <div class="row"><span class="ico" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></span><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1" aria-label="Swell"><output id="swell-o" for="swell">1.00</output></div>
+  <div class="row"><span class="ico" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></span><input id="speed" type="range" min="0" max="2" step="0.05" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
 </div>
 
@@ -1165,24 +1151,10 @@ function bind(id, fmt, fn) {
 bind('sun', function (v) { return v.toFixed(0) + '°'; }, setSun);
 bind('swell', function (v) { return v.toFixed(2); }, function (v) { U.uSwell.value = v; });
 bind('speed', function (v) { return v === 0 ? 'pause' : v.toFixed(1) + '×'; }, function (v) { speed = v; });
-// Settings: the gear opens a column of round buttons; each of those opens its slider beside it
-$('gear').addEventListener('click', function () {
-  var box = $('settings'), open = box.hidden; box.hidden = !open; $('panel').hidden = !open;
-  this.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if (!open) closePops(null);
-});
-var pops = document.querySelectorAll('.pop');
-function closePops(except) {
-  for (var i = 0; i < pops.length; i++) if (pops[i] !== except) { pops[i].classList.remove('open'); pops[i].querySelector('button').setAttribute('aria-expanded', 'false'); }
-}
-for (var pi = 0; pi < pops.length; pi++) if (!pops[pi].classList.contains('own')) (function (pop) {
-  pop.querySelector('button').addEventListener('click', function () {
-    var open = !pop.classList.contains('open'); closePops(pop);
-    pop.classList.toggle('open', open); this.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-})(pops[pi]);
-document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('.pop, #gear')) closePops(null); });
-window.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePops(null); });
+// Settings: the gear opens one small panel with the views and all the sliders
+function setPanel(open) { $('panel').hidden = !open; $('gear').setAttribute('aria-expanded', open ? 'true' : 'false'); }
+$('gear').addEventListener('click', function () { setPanel($('panel').hidden); });
+window.addEventListener('keydown', function (e) { if (e.key === 'Escape') setPanel(false); });
 window.addEventListener('keydown', function (e) {
   if (e.target && e.target.tagName === 'INPUT' && e.key !== 'h' && e.key !== 'H') return;
   if (e.key === ' ') {
@@ -1398,11 +1370,7 @@ function soundGesture(e) {
   startSound(); if (snd && soundOn && snd.ctx.state === 'suspended') snd.ctx.resume(); }
 window.addEventListener('pointerdown', soundGesture);
 window.addEventListener('keydown', soundGesture);
-$('snd').addEventListener('click', function () {
-  if (!snd) { startSound(); setSoundOn(true); } else setSoundOn(!soundOn);
-  // turning sound on also opens the volume slider beside the button
-  var sp = this.closest('.pop'); closePops(sp); sp.classList.toggle('open', soundOn); this.setAttribute('aria-expanded', soundOn ? 'true' : 'false');
-});
+$('snd').addEventListener('click', function () { if (!snd) { startSound(); setSoundOn(true); } else setSoundOn(!soundOn); });
 window.addEventListener('keydown', function (e) {
   if (e.key !== 'm' && e.key !== 'M') return;
   if (!snd) { startSound(); setSoundOn(true); } else setSoundOn(!soundOn);
