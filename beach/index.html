@@ -886,6 +886,7 @@ function addSpruce(x, y, z, h, seed, seg) {
 }
 // a bleached driftwood log lying on the sand, some with their root ball
 function addLog(x, z, len, r, yaw, seed, roots, y) {
+  len *= 0.5; r *= 0.5;                                         // real driftwood: half what the eye first guesses
   var base = (y === undefined ? groundAt(x, z) : y) + r * 0.75, tilt = (hash3(seed, 4, 4) - 0.5) * 0.12;
   var q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, Math.PI / 2 + tilt, 'YXZ'));
   var m = new THREE.Matrix4().compose(new THREE.Vector3(x, base, z), q, new THREE.Vector3(1, len, 1));
@@ -941,7 +942,7 @@ function addLog(x, z, len, r, yaw, seed, roots, y) {
   // driftwood piled at the top of the beach
   addLog(-9.0, 8.4, 9.0, 0.38, 0.25, 1, true);
   addLog(-6.0, 7.6, 5.0, 0.24, -0.35, 2, false);
-  addLog(-6.5, 12.3, 11.0, 0.45, 1.25, 3, true, 0.45);   // lies across the lagoon, bank to bank
+  addLog(-6.5, 12.3, 11.0, 0.45, 1.25, 3, true, 0.5);   // lies across the lagoon, bank to bank
   addLog(8.5, 8.4, 6.0, 0.26, 0.3, 4, false);
   addLog(-10.5, 16.4, 10.0, 0.45, -0.2, 5, true);
   addLog(8.5, 16.6, 8.0, 0.40, -0.1, 6, false);
@@ -952,7 +953,7 @@ function addLog(x, z, len, r, yaw, seed, roots, y) {
     var lx = -38 + 76 * hash3(li, 11, 1), lz = 15.6 + 4.2 * hash3(li, 12, 2), layer = Math.floor(3 * hash3(li, 13, 3));
     var lr = 0.14 + 0.42 * Math.pow(hash3(li, 14, 4), 1.6), ll = 3.5 + 11 * hash3(li, 15, 5);
     var lyaw = (hash3(li, 16, 6) - 0.5) * (hash3(li, 17, 7) < 0.75 ? 0.7 : 3.0);
-    addLog(lx, lz, ll, lr, lyaw, 100 + li, hash3(li, 18, 8) < 0.15, groundAt(lx, lz) + layer * 0.45 * (0.6 + 0.8 * hash3(li, 19, 9)));
+    addLog(lx, lz, ll, lr, lyaw, 100 + li, hash3(li, 18, 8) < 0.15, groundAt(lx, lz) + layer * 0.22 * (0.6 + 0.8 * hash3(li, 19, 9)));
   }
   addLog(-14, 16.5, 11.0, 0.5, 0.1, 9, true);
   addLog(12, 17.0, 13.0, 0.6, -0.15, 10, true);
