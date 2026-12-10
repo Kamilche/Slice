@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shoreline Close-Up</title>
-<meta name="description" content="A real-time 3D close-up of waves washing up a sandy beach, built with three.js and custom shaders. Drag to look around, scroll to zoom in on the foam, the thin sheet of water and the wet sand that darkens and slowly dries.">
+<meta name="description" content="A real-time 3D close-up of waves washing up a sandy beach, with gulls out over the water and the sound of the surf, built with three.js and custom shaders. Drag to look around, scroll to zoom in on the foam, the thin sheet of water and the wet sand that darkens and slowly dries.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
 <style>
@@ -79,7 +79,8 @@ body.bare #title,body.bare #panel{display:none}
   <div class="row"><label for="sun">Sun</label><input id="sun" type="range" min="5" max="70" step="1" value="18"><output id="sun-o" for="sun">18°</output></div>
   <div class="row"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div>
-  <div id="foot"><span>space pause · H hide</span><span id="stat"></span></div>
+  <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
+  <button type="button" id="snd" aria-pressed="true">Sound on</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -677,6 +678,151 @@ var XSTEP = 0.06;
   beach.frustumCulled = false; scene.add(beach);
 })();
 
+/* ---------- seagulls, flying out over the sea ---------- */
+var GULL_VS = [
+'in vec2 aW;',          // x: side of the bird (-1, 0, 1); y: 0 body, 1 inner wing, 2 outer wing
+'in float aPart;',      // 0 white, 1 grey wing, 2 black wingtip, 3 yellow bill
+'uniform vec2 uFlap;',  // shoulder and elbow angles
+'out vec3 vW;',
+'out float vPart;',
+'vec3 rotX(vec3 p, float a, float pz){ p.z -= pz; float c = cos(a), s = sin(a);',
+'  return vec3(p.x, p.y*c - p.z*s, p.y*s + p.z*c + pz); }',
+'void main(){',
+'  vec3 p = position; float sd = aW.x;',
+'  if(aW.y > 1.5) p = rotX(p, -sd*uFlap.y, sd*0.32);',
+'  if(aW.y > 0.5) p = rotX(p, -sd*uFlap.x, sd*0.04);',
+'  vec4 w = modelMatrix*vec4(p, 1.0); vW = w.xyz; vPart = aPart;',
+'  gl_Position = projectionMatrix*viewMatrix*w; }'
+].join('\n');
+var GULL_FS = [
+NOISE, SKY,
+'in vec3 vW;',
+'in float vPart;',
+'layout(location = 0) out highp vec4 outColor;',
+'void main(){',
+'  vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));',
+'  vec3 V = cameraPosition - vW; float dist = length(V); V /= dist;',
+'  if(dot(n, V) < 0.0) n = -n;',
+'  vec3 alb = vec3(0.80, 0.81, 0.80);',
+'  if(vPart > 2.5) alb = vec3(0.80, 0.62, 0.16);',
+'  else if(vPart > 1.5) alb = vec3(0.035);',
+'  else if(vPart > 0.5) alb = gl_FrontFacing ? vec3(0.44, 0.47, 0.50) : vec3(0.74, 0.75, 0.76);',
+'  float nl = dot(n, uSun);',
+'  vec3 C = alb*(uSunCol*max(nl, 0.0)*0.75 + uAmb*(0.80 + 0.35*n.y));',
+   // thin feathers glow a little with the sun behind them
+'  C += alb*uSunCol*0.22*max(-nl, 0.0)*step(0.5, vPart)*step(vPart, 1.5);',
+'  C = mix(C, skyBase(normalize(vec3(-V.x, max(-V.y, 0.02), -V.z))), 1.0 - exp(-dist*0.0016));',
+'  outColor = vec4(tonemap(C) + (h21(gl_FragCoord.xy) - 0.5)/255.0, 1.0); }'
+].join('\n');
+
+// One gull, about 1.35 m across the wings. Forward is +x, up is +y, the wings lie along z.
+function gullGeometry() {
+  var P = [], W = [], K = [];
+  function tri(a, b, c, w, part, up) {
+    if (up) { // wings: wind them so the front face is the top of the wing
+      var ux = b[0] - a[0], uz = b[2] - a[2], vx = c[0] - a[0], vz = c[2] - a[2];
+      if (uz * vx - ux * vz < 0) { var t = b; b = c; c = t; }
+    }
+    [a, b, c].forEach(function (v) { P.push(v[0], v[1], v[2]); W.push(w[0], w[1]); K.push(part); });
+  }
+  // body: rings along x
+  var BX = [-0.25, -0.17, -0.07, 0.04, 0.12, 0.17, 0.21, 0.255],
+      BR = [0.016, 0.040, 0.056, 0.056, 0.044, 0.034, 0.040, 0.022],
+      BY = [-0.02, -0.02, -0.022, -0.02, -0.012, 0.0, 0.012, 0.014], NS = 8, rings = [], i, j;
+  for (i = 0; i < BX.length; i++) {
+    var ring = [];
+    for (j = 0; j < NS; j++) {
+      var a = j / NS * Math.PI * 2;
+      ring.push([BX[i], BY[i] + Math.sin(a) * BR[i] * 0.92, Math.cos(a) * BR[i]]);
+    }
+    rings.push(ring);
+  }
+  var B0 = [0, 0];
+  for (i = 0; i < rings.length - 1; i++) for (j = 0; j < NS; j++) {
+    var p00 = rings[i][j], p01 = rings[i][(j + 1) % NS], p10 = rings[i + 1][j], p11 = rings[i + 1][(j + 1) % NS];
+    tri(p00, p10, p01, B0, 0); tri(p01, p10, p11, B0, 0);
+  }
+  var tail = [BX[0], BY[0], 0], nose = [BX[BX.length - 1] + 0.012, BY[BY.length - 1], 0];
+  for (j = 0; j < NS; j++) {
+    tri(rings[0][j], rings[0][(j + 1) % NS], tail, B0, 0);
+    tri(rings[rings.length - 1][j], nose, rings[rings.length - 1][(j + 1) % NS], B0, 0);
+  }
+  // bill
+  var bb = [0.262, 0.010, 0], bt = [0.318, 0.004, 0], bu = [0.262, 0.026, 0], bl = [0.262, 0.012, 0.009], br = [0.262, 0.012, -0.009];
+  tri(bl, bt, bu, B0, 3); tri(bu, bt, br, B0, 3); tri(br, bt, bb, B0, 3); tri(bb, bt, bl, B0, 3);
+  // tail fan
+  var t0 = [-0.18, -0.012, 0.035], t1 = [-0.18, -0.012, -0.035], t2 = [-0.35, -0.004, 0.06], t3 = [-0.35, -0.004, -0.06], t4 = [-0.36, -0.004, 0];
+  tri(t0, t2, t4, B0, 0, true); tri(t0, t4, t1, B0, 0, true); tri(t1, t4, t3, B0, 0, true);
+  // wings
+  var WZ = [0.04, 0.18, 0.32, 0.43, 0.52, 0.60, 0.675],
+      WL = [0.095, 0.105, 0.095, 0.065, 0.035, -0.005, -0.085],
+      WT = [-0.125, -0.135, -0.115, -0.105, -0.095, -0.090, -0.090];
+  [1, -1].forEach(function (s) {
+    for (var k = 0; k < WZ.length - 1; k++) {
+      var seg = WZ[k + 1] <= 0.321 ? 1 : 2, part = WZ[k] >= 0.519 ? 2 : 1, w = [s, seg];
+      var l0 = [WL[k], 0, s * WZ[k]], l1 = [WL[k + 1], 0, s * WZ[k + 1]],
+          r0 = [WT[k], 0, s * WZ[k]], r1 = [WT[k + 1], 0, s * WZ[k + 1]];
+      tri(l0, l1, r0, w, part, true);
+      if (k < WZ.length - 2) tri(r0, l1, r1, w, part, true);
+    }
+  });
+  var g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
+  g.setAttribute('aW', new THREE.BufferAttribute(new Float32Array(W), 2));
+  g.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(K), 1));
+  return g;
+}
+
+// Each gull loops lazily over the water, well out past where the waves break (z < -8).
+var GULLS = [
+  { cx: -2,  cz: -18, rx: 18, rz: 8,  y: 2.4, w: 0.33,  s: 0.3 },
+  { cx: 4,   cz: -30, rx: 22, rz: 11, y: 5.6, w: -0.26, s: 1.7 },
+  { cx: -7,  cz: -15, rx: 13, rz: 5,  y: 1.9, w: 0.40,  s: 3.1 },
+  { cx: 9,   cz: -40, rx: 26, rz: 13, y: 8.5, w: -0.21, s: 4.4 },
+  { cx: -12, cz: -48, rx: 28, rz: 12, y: 11,  w: 0.19,  s: 5.9 }
+];
+(function () {
+  var geo = gullGeometry();
+  GULLS.forEach(function (g) {
+    var u = { uFlap: { value: new THREE.Vector2() } };
+    ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure'].forEach(function (n) { u[n] = U[n]; });
+    g.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: u, vertexShader: GULL_VS, fragmentShader: GULL_FS,
+      glslVersion: THREE.GLSL3, side: THREE.DoubleSide }));
+    g.mesh.frustumCulled = false; g.mesh.matrixAutoUpdate = false;
+    scene.add(g.mesh);
+  });
+})();
+function gullAt(g, t, out) {
+  var u = t * g.w + g.s;
+  return out.set(g.cx + g.rx * Math.sin(u) + 3 * Math.sin(2.3 * u + g.s),
+                 g.y + 0.25 * g.y * Math.sin(1.6 * u + g.s * 2.0) + 0.12 * g.y * Math.sin(3.1 * u),
+                 g.cz + g.rz * Math.cos(u) + 2 * Math.sin(1.7 * u + g.s));
+}
+var gA = new THREE.Vector3(), gB = new THREE.Vector3(), gC = new THREE.Vector3(), gV = new THREE.Vector3(),
+    gAcc = new THREE.Vector3(), gUp = new THREE.Vector3(), gZ = new THREE.Vector3(), gM = new THREE.Matrix4(),
+    gS = new THREE.Vector3(1.25, 1.25, 1.25);
+function placeGulls(t) {
+  var h = 0.05;
+  GULLS.forEach(function (g) {
+    gullAt(g, t - h, gA); gullAt(g, t, gB); gullAt(g, t + h, gC);
+    gV.subVectors(gC, gA).normalize();
+    gAcc.copy(gC).add(gA).addScaledVector(gB, -2).multiplyScalar(1 / (h * h));
+    // bank into the turn: lift points along gravity plus the turning pull
+    gAcc.addScaledVector(gV, -gAcc.dot(gV)); gAcc.y = 0;
+    if (gAcc.length() > 5.5) gAcc.setLength(5.5); // no steeper than about 30 degrees
+    gUp.set(0, 9.8, 0).add(gAcc);
+    gUp.addScaledVector(gV, -gUp.dot(gV)).normalize();
+    gZ.crossVectors(gV, gUp);
+    gM.makeBasis(gV, gUp, gZ).scale(gS).setPosition(gB); // drawn a touch large so they read from the beach
+    g.mesh.matrix.copy(gM); g.mesh.matrixWorld.copy(gM);
+    // flap for a while, then glide with the wings held in a shallow M; flap harder when climbing
+    var env = ss(0.15, 0.55, Math.sin(t * 0.29 + g.s * 3.0) * Math.sin(t * 0.13 + g.s * 1.7));
+    env = Math.max(env, ss(0.05, 0.25, gV.y));
+    var ph = t * Math.PI * 2 * (2.4 + 0.25 * Math.sin(g.s * 7.0)) + g.s * 11.0;
+    g.mesh.material.uniforms.uFlap.value.set(0.12 + env * 0.62 * Math.sin(ph), -0.14 + env * 0.42 * Math.sin(ph - 0.8));
+  });
+}
+
 /* ---------- sun ---------- */
 function ss(a, b, x) { var t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -786,6 +932,132 @@ window.addEventListener('keydown', function (e) {
   else if (e.key >= '1' && e.key <= '4') { setView(['shore', 'low', 'over', 'sea'][+e.key - 1]); }
 });
 
+/* ---------- sound: surf timed to the waves on screen, and now and then a gull ---------- */
+// Browsers only allow sound after the visitor touches the page, so it starts on the first click or key.
+var AC = window.AudioContext || window.webkitAudioContext, snd = null, soundOn = true;
+try { soundOn = localStorage.getItem('shore-sound') !== 'off'; } catch (err) {}
+function noiseBuffer(ctx, secs, brown) {
+  var n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (var c = 0; c < 2; c++) {
+    var d = b.getChannelData(c), last = 0;
+    for (var i = 0; i < n; i++) {
+      var w = Math.random() * 2 - 1;
+      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
+  }
+  return b;
+}
+function startSound() {
+  if (snd || !AC) return;
+  var ctx = new AC(), out = ctx.createGain();
+  out.gain.value = 0; out.connect(ctx.destination);
+  var white = noiseBuffer(ctx, 4, false), brown = noiseBuffer(ctx, 6, true);
+  function layer(buf, type, freq, q) {
+    var src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    src.loopStart = 0; src.start(0, Math.random() * buf.duration);
+    var f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    var g = ctx.createGain(); g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(out);
+    return { f: f, g: g };
+  }
+  snd = {
+    ctx: ctx, out: out, white: white,
+    bed: layer(brown, 'lowpass', 520, 0.4),     // the far-off roar of the whole bay
+    crash: layer(brown, 'lowpass', 900, 0.7),   // a wave breaking
+    hiss: layer(white, 'bandpass', 3800, 0.55), // the thin sheet of water running up and fizzing back
+    nextGull: 4 + Math.random() * 8
+  };
+  setSoundOn(soundOn);
+}
+function setSoundOn(on) {
+  soundOn = on;
+  try { localStorage.setItem('shore-sound', on ? 'on' : 'off'); } catch (err) {}
+  var b = $('snd'); if (b) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.textContent = on ? 'Sound on' : 'Sound off'; }
+  if (!snd) return;
+  if (on && snd.ctx.state === 'suspended') snd.ctx.resume();
+  snd.out.gain.setTargetAtTime(on ? 0.9 : 0, snd.ctx.currentTime, 0.25);
+}
+// Loudness of the surf at sim time t, following the same 6.6 s wave clock as the shader.
+function surfLevels(t) {
+  var crash = 0, hiss = 0;
+  for (var k = -1; k <= 1; k++) {
+    var n = Math.floor(t / 6.6) + k, phi = t - n * 6.6, big = 0.75 + 0.5 * (Math.sin(n * 12.9898) * 0.5 + 0.5);
+    // breaks about six seconds before the water reaches the sand
+    var c = phi + 6.4;
+    if (c > 0) crash += big * (1 - Math.exp(-c * 9)) * Math.exp(-c / 1.1);
+    // runs up the beach, then fizzes as it drains back
+    if (phi > -0.5) hiss += big * ss(-0.5, 0.4, phi) * (0.55 * Math.exp(-Math.max(phi, 0) / 1.4) + 0.35 * Math.exp(-Math.pow((phi - 3.6) / 1.8, 2)));
+  }
+  return { crash: crash, hiss: hiss };
+}
+function gullCall(when, pan, vol) {
+  var ctx = snd.ctx, p = ctx.createStereoPanner ? ctx.createStereoPanner() : null, g = ctx.createGain();
+  g.gain.value = vol;
+  if (p) { p.pan.value = pan; g.connect(p); p.connect(snd.out); } else g.connect(snd.out);
+  // the nasal "kyow" of a gull: a buzzy tone through two vocal resonances
+  var f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 1700; f1.Q.value = 2.2;
+  var f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 3300; f2.Q.value = 3;
+  var dry = ctx.createGain(); dry.gain.value = 0.25;
+  f1.connect(g); f2.connect(g); dry.connect(g);
+  var notes = 2 + Math.floor(Math.random() * 4), t = when, base = 700 + Math.random() * 220;
+  for (var i = 0; i < notes; i++) {
+    var long = i === 0 && Math.random() < 0.5, dur = long ? 0.42 : 0.2 + Math.random() * 0.08, f0 = base * (long ? 1.0 : 1.12 - i * 0.03);
+    var o = ctx.createOscillator(), o2 = ctx.createOscillator(), e = ctx.createGain(), am = ctx.createGain(), rough = ctx.createOscillator(), rg = ctx.createGain();
+    o.type = 'sawtooth'; o2.type = 'square';
+    o.frequency.setValueAtTime(f0 * 0.82, t);
+    o.frequency.linearRampToValueAtTime(f0 * 1.06, t + dur * 0.3);
+    o.frequency.exponentialRampToValueAtTime(f0 * (long ? 0.62 : 0.78), t + dur);
+    o2.frequency.setValueAtTime(f0 * 0.82 * 1.007, t);
+    o2.frequency.linearRampToValueAtTime(f0 * 1.06 * 1.007, t + dur * 0.3);
+    o2.frequency.exponentialRampToValueAtTime(f0 * (long ? 0.62 : 0.78) * 1.007, t + dur);
+    rough.frequency.value = 55 + Math.random() * 25; rg.gain.value = 0.3; am.gain.value = 0.7;
+    rough.connect(rg); rg.connect(am.gain);
+    e.gain.setValueAtTime(0, t);
+    e.gain.linearRampToValueAtTime(0.55, t + 0.025);
+    e.gain.setValueAtTime(0.55, t + dur * 0.55);
+    e.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    var mix = ctx.createGain(); mix.gain.value = 0.6;
+    o.connect(e); o2.connect(mix); mix.connect(e);
+    e.connect(am); am.connect(f1); am.connect(f2); am.connect(dry);
+    [o, o2, rough].forEach(function (x) { x.start(t); x.stop(t + dur + 0.05); });
+    t += dur + 0.09 + Math.random() * 0.06;
+  }
+}
+function updateSound(t, dt) {
+  if (!snd || !soundOn) return;
+  var now = snd.ctx.currentTime, run = speed > 0 ? 1 : 0.25;
+  // closer to the water, the swash is louder and the far roar is quieter
+  var near = 1 - ss(3, 22, cur.r), lv = surfLevels(t), sw = U.uSwell.value;
+  snd.bed.g.gain.setTargetAtTime(0.10 + 0.05 * Math.sin(t * 0.21), now, 0.3);
+  snd.crash.g.gain.setTargetAtTime(run * sw * lv.crash * (0.30 - 0.12 * near), now, 0.06);
+  snd.crash.f.frequency.setTargetAtTime(500 + 700 * Math.min(lv.crash, 1.2), now, 0.08);
+  snd.hiss.g.gain.setTargetAtTime(run * sw * lv.hiss * (0.05 + 0.10 * near), now, 0.06);
+  if (speed > 0) snd.nextGull -= dt;
+  if (snd.nextGull <= 0) {
+    snd.nextGull = 10 + Math.random() * 22;
+    // the call comes from one of the gulls, from its side of the screen
+    var g = GULLS[Math.floor(Math.random() * GULLS.length)], gp = new THREE.Vector3().setFromMatrixPosition(g.mesh.matrixWorld);
+    var dist = camera.position.distanceTo(gp), v = gp.project(camera);
+    gullCall(now + 0.05, Math.max(-0.8, Math.min(0.8, v.z < 1 ? v.x : 0)), Math.min(0.5, 7 / (dist + 4)));
+  }
+}
+function soundGesture(e) {
+  if (e.target && e.target.id === 'snd') return; // the button's own click decides
+  if (e.type === 'keydown' && (e.key === 'm' || e.key === 'M')) return;
+  startSound(); if (snd && soundOn && snd.ctx.state === 'suspended') snd.ctx.resume(); }
+window.addEventListener('pointerdown', soundGesture);
+window.addEventListener('keydown', soundGesture);
+$('snd').addEventListener('click', function () { if (!snd) { startSound(); setSoundOn(true); } else setSoundOn(!soundOn); });
+window.addEventListener('keydown', function (e) {
+  if (e.key !== 'm' && e.key !== 'M') return;
+  if (!snd) { startSound(); setSoundOn(true); } else setSoundOn(!soundOn);
+});
+document.addEventListener('visibilitychange', function () {
+  if (!snd) return;
+  if (document.hidden) snd.ctx.suspend(); else if (soundOn) snd.ctx.resume();
+});
+setSoundOn(soundOn);
+
 /* ---------- size, with the render scale backing off if frames run slow ---------- */
 var maxScale = Math.min(window.devicePixelRatio || 1, 2), scale = maxScale, cap = maxScale;
 if (TEST) { scale = cap = maxScale = TEST.scale || 1; }
@@ -819,6 +1091,8 @@ function simStep(t) {
 
 function draw(dt) {
   placeCamera(dt);
+  placeGulls(T);
+  updateSound(T, dt);
   simStep(T);
   renderer.clear();
   renderer.render(scene, camera);
