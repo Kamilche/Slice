@@ -106,6 +106,7 @@ button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-wid
   </div>
   <div class="row"><button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound on or off" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button><input id="vol" type="range" min="0" max="100" step="1" value="70" aria-label="Volume"><output id="vol-o" for="vol">70</output></div>
   <div class="row"><span class="ico" title="Sun height"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg></span><input id="sun" type="range" min="5" max="70" step="1" value="18" aria-label="Sun height"><output id="sun-o" for="sun">18°</output></div>
+  <div class="row"><span class="ico" title="Clouds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.4A3.3 3.3 0 0 1 17 15.5z"/><path d="M8.5 18.5l-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/></svg></span><input id="cloud" type="range" min="0" max="100" step="1" value="45" aria-label="Clouds"><output id="cloud-o" for="cloud">45</output></div>
   <div class="row"><span class="ico" title="Swell: how hard the waves come in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6M2.5 15.5c2.4-2.2 4.6-2.2 7 0s4.6 2.2 7 0 3.6-1.6 5-.6"/></svg></span><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1" aria-label="Swell"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><span class="ico" title="Speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.5a9 9 0 1 1 15 0"/><path d="M12 13.5l4.5-5"/><circle cx="12" cy="13.5" r="1.2"/></svg></span><input id="speed" type="range" min="0" max="2" step="0.05" value="1" aria-label="Speed"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
@@ -334,6 +335,7 @@ var BUBBLES = [
 var SKY = [
 'uniform vec3 uSun, uSunCol, uAmb;',
 'uniform float uExposure;',
+'uniform float uCloud;',      // 0 clear .. 1 heavy overcast
 'float fbm(vec2 p){ float a = 0.5, s = 0.0; for(int i = 0; i < 4; i++){ s += a*vn2(p); p = p*2.03 + vec2(17.1, 9.3); a *= 0.5; } return s/0.9375; }',
 'vec3 skyBase(vec3 d){',
 '  float y = clamp(d.y, 0.0, 1.0), sh = clamp(uSun.y, 0.0, 1.0);',
@@ -341,19 +343,23 @@ var SKY = [
 '  vec3 hor = mix(vec3(0.98, 0.60, 0.34), vec3(0.50, 0.68, 0.90), smoothstep(0.03, 0.42, sh));',
 '  vec3 c = mix(hor, zen, pow(y, 0.50))*1.25;',
 '  float sd = max(dot(d, uSun), 0.0);',
-'  return c + uSunCol*(0.04*pow(sd, 6.0) + 0.20*pow(sd, 64.0)); }',
+'  c += uSunCol*(0.04*pow(sd, 6.0) + 0.20*pow(sd, 64.0));',
+   // overcast: a flat grey lid, a little brighter toward the sun
+'  vec3 oc = (uAmb*vec3(1.05, 1.08, 1.12)*1.15 + uSunCol*(0.10 + 0.25*pow(sd, 4.0)))*mix(1.0, 0.82, y);',
+'  return mix(c, oc, uCloud*uCloud*0.5); }',
 'vec3 skyCol(vec3 d, float disc){',
 '  vec3 c = skyBase(d);',
 '  float sd = max(dot(d, uSun), 0.0);',
 '  if(d.y > 0.01){',
 '    vec2 cp = d.xz/(d.y + 0.10)*0.55 + vec2(uTime*0.004, 0.0);',
 '    float f = fbm(cp);',
-'    float cov = smoothstep(0.52, 0.86, f)*smoothstep(0.01, 0.14, d.y);',
+'    float clo = mix(0.82, 0.36, uCloud);',
+'    float cov = smoothstep(clo, clo + mix(0.18, 0.36, uCloud), f)*smoothstep(0.01, 0.14, d.y);',
 '    vec3 lit = vec3(1.0, 0.98, 0.95)*(uSunCol*0.40 + uAmb*0.55) + uSunCol*0.5*pow(sd, 12.0);',
-'    vec3 shade = (uSunCol*0.16 + uAmb*0.75)*vec3(0.80, 0.84, 0.92);',
+'    vec3 shade = (uSunCol*0.16 + uAmb*0.75)*vec3(0.80, 0.84, 0.92)*(1.0 - 0.35*uCloud);',
 '    c = mix(c, mix(lit, shade, smoothstep(0.62, 0.98, f)), cov*0.92);',
 '  }',
-'  return c + uSunCol*smoothstep(0.99962, 0.99985, sd)*26.0*disc; }',
+'  return c + uSunCol*smoothstep(0.99962, 0.99985, sd)*26.0*disc*(1.0 - 0.7*smoothstep(0.6, 1.0, uCloud)); }',
 'vec3 tonemap(vec3 c){ c *= uExposure; c = (c*(2.51*c + 0.03))/(c*(2.43*c + 0.59) + 0.14);',
 '  c = clamp(c, 0.0, 1.0); c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.22);',
 '  return pow(clamp(c, 0.0, 1.0), vec3(1.0/2.2)); }'
@@ -674,7 +680,7 @@ var U = {
   uTime: { value: 0 }, uSwell: { value: 1 }, uTicks: { value: 0 }, uExposure: { value: 0.56 },
   uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Vector3() },
   uSim: { value: simRT.texture }, uSimRect: { value: new THREE.Vector4(SIM.x0, SIM.z0, SIM.w, SIM.h) },
-  uSimRes: { value: new THREE.Vector2(SIM.rw, SIM.rh) }, uCenterX: { value: 0 },
+  uSimRes: { value: new THREE.Vector2(SIM.rw, SIM.rh) }, uCenterX: { value: 0 }, uCloud: { value: 0 },
   uOcc: { value: [] }, uOccBox: { value: new THREE.Vector4() }, uOccN: { value: 0 },
   uCamX: { value: new THREE.Vector3() }, uCamY: { value: new THREE.Vector3() }, uCamZ: { value: new THREE.Vector3() }
 };
@@ -698,7 +704,7 @@ simMesh.frustumCulled = false; simScene.add(simMesh);
 // main scene
 var scene = new THREE.Scene();
 var camera = new THREE.PerspectiveCamera(50, 1, 0.05, 6000);
-var sky = new THREE.Mesh(tri(), mat(SKY_VS, SKY_FS, ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCamX', 'uCamY', 'uCamZ'], { depthTest: false, depthWrite: false }));
+var sky = new THREE.Mesh(tri(), mat(SKY_VS, SKY_FS, ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCloud', 'uCamX', 'uCamY', 'uCamZ'], { depthTest: false, depthWrite: false }));
 sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
 
 // Ground grid: 5-6 cm cells where the waves run, stretching out toward the horizon.
@@ -726,7 +732,7 @@ var XSTEP = 0.06;
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   var beach = new THREE.Mesh(g, mat(BEACH_VS, BEACH_FS,
-    ['uTime', 'uSwell', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uSim', 'uSimRect', 'uSimRes', 'uTicks', 'uCenterX', 'uOcc', 'uOccBox', 'uOccN'],
+    ['uTime', 'uSwell', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCloud', 'uSim', 'uSimRect', 'uSimRes', 'uTicks', 'uCenterX', 'uOcc', 'uOccBox', 'uOccN'],
     { side: THREE.DoubleSide }));
   beach.frustumCulled = false; scene.add(beach);
 })();
@@ -884,7 +890,7 @@ function addLog(x, z, len, r, yaw, seed, roots) {
   g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ON), 3));
   g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(OC), 3));
   g.setAttribute('aWet', new THREE.BufferAttribute(new Float32Array(OW), 1));
-  var u = {}; ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure'].forEach(function (n) { u[n] = U[n]; });
+  var u = {}; ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCloud'].forEach(function (n) { u[n] = U[n]; });
   var objs = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: OBJ_VS, fragmentShader: OBJ_FS, glslVersion: THREE.GLSL3 }));
   objs.frustumCulled = false; scene.add(objs);
   // footprints for the shadows and dark contact rings on the sand
@@ -1012,7 +1018,7 @@ var GULLS = [
   var geo = gullGeometry();
   GULLS.forEach(function (g) {
     var u = { uFlap: { value: new THREE.Vector2() } };
-    ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure'].forEach(function (n) { u[n] = U[n]; });
+    ['uTime', 'uSun', 'uSunCol', 'uAmb', 'uExposure', 'uCloud'].forEach(function (n) { u[n] = U[n]; });
     g.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: u, vertexShader: GULL_VS, fragmentShader: GULL_FS,
       glslVersion: THREE.GLSL3, side: THREE.DoubleSide }));
     g.mesh.frustumCulled = false; g.mesh.matrixAutoUpdate = false;
@@ -1053,13 +1059,19 @@ function placeGulls(t) {
 /* ---------- sun ---------- */
 function ss(a, b, x) { var t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); }
 function lerp(a, b, t) { return a + (b - a) * t; }
+var sunDeg = 18;
 function setSun(deg) {
+  sunDeg = deg;
+  var cl = U.uCloud.value, dim = 1 - 0.55 * Math.pow(cl, 1.4);
   var el = deg * Math.PI / 180, c = Math.cos(el);
   U.uSun.value.set(-0.54 * c, Math.sin(el), -0.84 * c).normalize();
   var s = ss(2, 26, deg), k = lerp(1.9, 3.0, s);
-  U.uSunCol.value.set(k, k * lerp(0.50, 0.95, s), k * lerp(0.22, 0.84, s));
+  U.uSunCol.value.set(k, k * lerp(0.50, 0.95, s), k * lerp(0.22, 0.84, s)).multiplyScalar(dim);
   var a = lerp(0.55, 0.82, s);
   U.uAmb.value.set(a * lerp(0.50, 0.40, s), a * lerp(0.42, 0.56, s), a * lerp(0.45, 0.82, s));
+  // under cloud the light comes from the whole sky: softer, greyer, a bit brighter in the shade
+  var g = (U.uAmb.value.x + U.uAmb.value.y + U.uAmb.value.z) / 3;
+  U.uAmb.value.lerp(new THREE.Vector3(g, g * 1.02, g * 1.06), cl * 0.5).multiplyScalar(1 + 0.35 * cl);
   if (typeof occBox === 'function' && OCC.length) occBox();
 }
 
@@ -1149,6 +1161,7 @@ function bind(id, fmt, fn) {
   el.addEventListener('input', go); go();
 }
 bind('sun', function (v) { return v.toFixed(0) + '°'; }, setSun);
+bind('cloud', function (v) { return v.toFixed(0); }, function (v) { U.uCloud.value = v / 100; setSun(sunDeg); });
 bind('swell', function (v) { return v.toFixed(2); }, function (v) { U.uSwell.value = v; });
 bind('speed', function (v) { return v === 0 ? 'pause' : v.toFixed(1) + '×'; }, function (v) { speed = v; });
 // Settings: the gear opens one small panel with the views and all the sliders
