@@ -32,7 +32,7 @@ canvas.drag{cursor:grabbing}
 #title a{pointer-events:auto;display:inline-block;margin-top:10px;color:var(--ink-dim);text-decoration:none;font-size:11px;letter-spacing:.06em}
 #title a:hover{color:var(--sun)}
 
-#panel{position:fixed;right:16px;top:16px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
+#panel{position:fixed;right:16px;top:128px;z-index:2;width:min(292px,calc(100% - 32px));box-sizing:border-box;
   display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;
   background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
 #views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
@@ -51,11 +51,24 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--sun);border:0}
 #foot{display:flex;justify-content:space-between;gap:10px;color:var(--ink-dim);font-size:10.5px;letter-spacing:.03em;white-space:nowrap}
 #stat{font-variant-numeric:tabular-nums}
-body.bare #title,body.bare #panel{display:none}
+body.bare #title,body.bare #panel,body.bare #nav{display:none}
+/* camera gizmo, top right: drag the ball to orbit, click an axis to look along it */
+#nav{position:fixed;right:16px;top:14px;z-index:3;display:flex;gap:6px;align-items:flex-start}
+#navbtns{display:flex;flex-direction:column;gap:5px;padding-top:4px}
+button.round{width:30px;height:30px;padding:0;border-radius:50%;display:grid;place-items:center;
+  background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+button.round svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#nzoom,#npan{cursor:ns-resize;touch-action:none}
+#npan{cursor:move}
+#snd[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#2a1c08}
+#snd[aria-pressed="true"] .mute{display:none}
+#snd[aria-pressed="false"] .wave{display:none}
+#gizmo{position:static;inset:auto;width:100px;height:100px;cursor:pointer;touch-action:none;border-radius:50%}
 @media (max-width:640px){
   #title h1{font-size:24px}
   #title p{display:none}
   #panel{top:auto;bottom:16px;left:16px;right:16px;width:auto}
+  #gizmo{width:84px;height:84px}
 }
 </style>
 </head>
@@ -69,6 +82,15 @@ body.bare #title,body.bare #panel{display:none}
   <a href="../">&larr; Kamilche</a>
 </div>
 
+<div id="nav">
+  <div id="navbtns">
+    <button type="button" class="round" id="snd" aria-pressed="false" aria-label="Sound" title="Sound (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M3 3l18 18"/></svg></button>
+    <button type="button" class="round" id="nzoom" aria-label="Zoom: drag up or down" title="Drag to zoom"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
+    <button type="button" class="round" id="npan" aria-label="Move: drag" title="Drag to move along the beach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
+  </div>
+  <canvas id="gizmo" aria-label="View gizmo: drag to turn the view, click an axis to look along it"></canvas>
+</div>
+
 <div id="panel">
   <div id="views" role="group" aria-label="Camera view">
     <button type="button" id="v-shore" data-view="shore" aria-pressed="true">Shore</button>
@@ -80,7 +102,6 @@ body.bare #title,body.bare #panel{display:none}
   <div class="row"><label for="swell">Swell</label><input id="swell" type="range" min="0.6" max="1.2" step="0.01" value="1"><output id="swell-o" for="swell">1.00</output></div>
   <div class="row"><label for="speed">Speed</label><input id="speed" type="range" min="0" max="2" step="0.05" value="1"><output id="speed-o" for="speed">1.0×</output></div>
   <div id="foot"><span>space pause · H hide · M sound</span><span id="stat"></span></div>
-  <button type="button" id="snd" aria-pressed="true">Sound on</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -932,6 +953,80 @@ window.addEventListener('keydown', function (e) {
   else if (e.key >= '1' && e.key <= '4') { setView(['shore', 'low', 'over', 'sea'][+e.key - 1]); }
 });
 
+/* ---------- view gizmo: drag to orbit, click an axis ball to look along it, plus zoom and move handles ---------- */
+var gz = $('gizmo'), gx = gz.getContext('2d'), GD = Math.min(window.devicePixelRatio || 1, 2), gHover = null, gBalls = [];
+gz.width = gz.height = Math.round(100 * GD);
+// Blender's colours and names: X red, Y green (out to sea), Z blue (up)
+var AXES = [
+  { v: [1, 0, 0],  c: '#e8475a', l: 'X', th: Math.PI / 2 },
+  { v: [0, 0, -1], c: '#86c23a', l: 'Y', th: Math.PI },
+  { v: [0, 1, 0],  c: '#3e8ee8', l: 'Z', top: true },
+  { v: [-1, 0, 0], c: '#e8475a', th: -Math.PI / 2 },
+  { v: [0, 0, 1],  c: '#86c23a', th: 0 },
+  { v: [0, -1, 0], c: '#3e8ee8', low: true }
+];
+function drawGizmo() {
+  var e = camera.matrixWorld.elements, S = gz.clientWidth || 100, c = S / 2, R = S * 0.34, br = S * 0.085;
+  gx.setTransform(gz.width / S, 0, 0, gz.width / S, 0, 0);
+  gx.clearRect(0, 0, S, S);
+  gx.fillStyle = gHover !== null || gDrag ? 'rgba(40,70,90,0.55)' : 'rgba(10,28,38,0.28)';
+  gx.beginPath(); gx.arc(c, c, S / 2 - 1, 0, 7); gx.fill();
+  gBalls = AXES.map(function (a, i) {
+    var v = a.v;
+    return { i: i, a: a, x: c + (v[0] * e[0] + v[1] * e[1] + v[2] * e[2]) * R, y: c - (v[0] * e[4] + v[1] * e[5] + v[2] * e[6]) * R,
+             z: -(v[0] * e[8] + v[1] * e[9] + v[2] * e[10]) };
+  }).sort(function (p, q) { return q.z - p.z; });
+  gx.lineWidth = 2; gx.font = '600 ' + Math.round(S * 0.11) + 'px ' + getComputedStyle(document.body).fontFamily; gx.textAlign = 'center'; gx.textBaseline = 'middle';
+  gBalls.forEach(function (b) {
+    var a = b.a, hot = gHover === b.i;
+    if (a.l) { gx.strokeStyle = a.c; gx.beginPath(); gx.moveTo(c, c); gx.lineTo(b.x, b.y); gx.stroke(); }
+    gx.beginPath(); gx.arc(b.x, b.y, br, 0, 7);
+    if (a.l) { gx.fillStyle = a.c; gx.fill(); }
+    else { gx.fillStyle = a.c + '55'; gx.fill(); gx.strokeStyle = a.c; gx.stroke(); }
+    if (hot) { gx.strokeStyle = '#fff'; gx.stroke(); }
+    if (a.l) { gx.fillStyle = '#10161b'; gx.fillText(a.l, b.x, b.y + 0.5); }
+  });
+}
+function gizmoHit(ev) {
+  var r = gz.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, S = r.width, best = null, bd = 1e9;
+  for (var k = gBalls.length - 1; k >= 0; k--) { // nearest the viewer first
+    var b = gBalls[k], d = Math.hypot(b.x - x, b.y - y);
+    if (d < S * 0.11 && d < bd) { bd = d; best = b.i; }
+  }
+  return best;
+}
+function lookAlong(a) {
+  if (a.top) goal.ph = 0.03;
+  else {
+    goal.ph = a.low ? 1.555 : 1.5;
+    if (a.th !== undefined) goal.th = a.th + 2 * Math.PI * Math.round((cur.th - a.th) / (2 * Math.PI));
+  }
+  easeSlow = 1.8; clampGoal(); clearView();
+}
+var gDrag = null;
+function dragHandle(el, onMove) {
+  el.addEventListener('pointerdown', function (e) {
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    gDrag = { el: el, x: e.clientX, y: e.clientY, moved: 0 }; e.preventDefault();
+  });
+  el.addEventListener('pointermove', function (e) {
+    if (el === gz && !gDrag) gHover = gizmoHit(e);
+    if (!gDrag || gDrag.el !== el) return;
+    var dx = e.clientX - gDrag.x, dy = e.clientY - gDrag.y; gDrag.x = e.clientX; gDrag.y = e.clientY;
+    gDrag.moved += Math.abs(dx) + Math.abs(dy);
+    if (gDrag.moved > 3) { onMove(dx, dy); clampGoal(); clearView(); }
+  });
+  function end(e) {
+    if (gDrag && gDrag.el === el && el === gz && gDrag.moved <= 3) { var h = gizmoHit(e); if (h !== null) lookAlong(AXES[h]); }
+    gDrag = null;
+  }
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', function () { gDrag = null; });
+  el.addEventListener('pointerleave', function () { if (el === gz) gHover = null; });
+}
+dragHandle(gz, function (dx, dy) { goal.th -= dx * 0.012; goal.ph -= dy * 0.012; });
+dragHandle($('nzoom'), function (dx, dy) { goal.r *= Math.exp(dy * 0.01); });
+dragHandle($('npan'), function (dx, dy) { pan(dx * 1.5, dy * 1.5); });
+
 /* ---------- sound: surf timed to the waves on screen, and now and then a gull ---------- */
 // Browsers only allow sound after the visitor touches the page, so it starts on the first click or key.
 var AC = window.AudioContext || window.webkitAudioContext, snd = null, soundOn = true;
@@ -949,8 +1044,9 @@ function noiseBuffer(ctx, secs, brown) {
 }
 function startSound() {
   if (snd || !AC) return;
-  var ctx = new AC(), out = ctx.createGain();
-  out.gain.value = 0; out.connect(ctx.destination);
+  var ctx = new AC(), out = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.25;
+  out.gain.value = 0; out.connect(comp); comp.connect(ctx.destination);
   var white = noiseBuffer(ctx, 4, false), brown = noiseBuffer(ctx, 6, true);
   function layer(buf, type, freq, q) {
     var src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
@@ -972,10 +1068,12 @@ function startSound() {
 function setSoundOn(on) {
   soundOn = on;
   try { localStorage.setItem('shore-sound', on ? 'on' : 'off'); } catch (err) {}
-  var b = $('snd'); if (b) { b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.textContent = on ? 'Sound on' : 'Sound off'; }
+  // orange speaker while it plays; crossed out while off or not started yet
+  var b = $('snd'), live = on && !!snd;
+  if (b) { b.setAttribute('aria-pressed', live ? 'true' : 'false'); b.title = live ? 'Sound on (M)' : 'Sound off (M)'; }
   if (!snd) return;
   if (on && snd.ctx.state === 'suspended') snd.ctx.resume();
-  snd.out.gain.setTargetAtTime(on ? 0.9 : 0, snd.ctx.currentTime, 0.25);
+  snd.out.gain.setTargetAtTime(on ? 1.0 : 0, snd.ctx.currentTime, 0.25);
 }
 // Loudness of the surf at sim time t, following the same 6.6 s wave clock as the shader.
 function surfLevels(t) {
@@ -1028,21 +1126,21 @@ function updateSound(t, dt) {
   var now = snd.ctx.currentTime, run = speed > 0 ? 1 : 0.25;
   // closer to the water, the swash is louder and the far roar is quieter
   var near = 1 - ss(3, 22, cur.r), lv = surfLevels(t), sw = U.uSwell.value;
-  snd.bed.g.gain.setTargetAtTime(0.10 + 0.05 * Math.sin(t * 0.21), now, 0.3);
-  snd.crash.g.gain.setTargetAtTime(run * sw * lv.crash * (0.30 - 0.12 * near), now, 0.06);
+  snd.bed.g.gain.setTargetAtTime(0.34 + 0.12 * Math.sin(t * 0.21), now, 0.3);
+  snd.crash.g.gain.setTargetAtTime(run * sw * lv.crash * (0.95 - 0.3 * near), now, 0.06);
   snd.crash.f.frequency.setTargetAtTime(500 + 700 * Math.min(lv.crash, 1.2), now, 0.08);
-  snd.hiss.g.gain.setTargetAtTime(run * sw * lv.hiss * (0.05 + 0.10 * near), now, 0.06);
+  snd.hiss.g.gain.setTargetAtTime(run * sw * lv.hiss * (0.18 + 0.32 * near), now, 0.06);
   if (speed > 0) snd.nextGull -= dt;
   if (snd.nextGull <= 0) {
     snd.nextGull = 10 + Math.random() * 22;
     // the call comes from one of the gulls, from its side of the screen
     var g = GULLS[Math.floor(Math.random() * GULLS.length)], gp = new THREE.Vector3().setFromMatrixPosition(g.mesh.matrixWorld);
     var dist = camera.position.distanceTo(gp), v = gp.project(camera);
-    gullCall(now + 0.05, Math.max(-0.8, Math.min(0.8, v.z < 1 ? v.x : 0)), Math.min(0.5, 7 / (dist + 4)));
+    gullCall(now + 0.05, Math.max(-0.8, Math.min(0.8, v.z < 1 ? v.x : 0)), Math.min(1.0, 18 / (dist + 4)));
   }
 }
 function soundGesture(e) {
-  if (e.target && e.target.id === 'snd') return; // the button's own click decides
+  if (e.target && e.target.closest && e.target.closest('#snd')) return; // the button's own click decides
   if (e.type === 'keydown' && (e.key === 'm' || e.key === 'M')) return;
   startSound(); if (snd && soundOn && snd.ctx.state === 'suspended') snd.ctx.resume(); }
 window.addEventListener('pointerdown', soundGesture);
@@ -1091,6 +1189,7 @@ function simStep(t) {
 
 function draw(dt) {
   placeCamera(dt);
+  drawGizmo();
   placeGulls(T);
   updateSound(T, dt);
   simStep(T);
