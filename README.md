@@ -1,10 +1,10 @@
 # Slice of Life: World Slices XL
 
-**Live page:** https://www.kamilche.com/
+**Live page:** https://www.kamilche.com/slice-of-life/ (the site root is a landing page linking to each project)
 
 A floating disc of eight country wedges (Japan, Egypt, Iceland, Brazil, United States, India, Australia, Kenya) over a golden-hour cloud sea, built in three.js.
 
-- `index.html`: the whole page, self-contained. Open it in a browser, or serve this repo with any static host (GitHub Pages works as-is). The only external load is three.js from jsDelivr.
+- `slice-of-life/index.html`: the whole page, self-contained. Open it in a browser, or serve this repo with any static host (GitHub Pages works as-is). The only external load is three.js from jsDelivr.
 - `stills/`: frames from the 100 s flight video.
 - `render.mjs`: the script that renders the flight video from the page.
 - `NOTES.md`: build notes, sources and renderer caveats.
