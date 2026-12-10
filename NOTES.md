@@ -85,7 +85,7 @@ Clockwise from Japan, the wedges are:
   sets the speed.
 - `T`: guided flight along the video's path (about 137 s). It slows almost to a hover over seven crowds (Japan town, Egypt
   village, Brazil beach, India bazaar and Taj gardens, Australia harbour steps, Kenya Maasai village), turning and zooming
-  toward each while the people keep moving at normal speed (`TOUR_HOLDS` in index.html). It also stops for about five
+  toward each while the people keep moving at normal speed (`TOUR_HOLDS` in slice-of-life/index.html). It also stops for about five
   seconds at two camera stops: Lord Kevin typing in the Tokyo apartment, and Lord Kevin dancing on Corcovado. The 100 s
   video path is unchanged.
   Any input hands control back.
